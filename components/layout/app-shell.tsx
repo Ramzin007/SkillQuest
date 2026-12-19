@@ -274,10 +274,10 @@ export function AppShell({
   return (
     <ToastProvider>
       <div className="flex min-h-screen bg-ink bg-rpg-grid text-[#f3f6ff]">
-        {/* Desktop Sidebar */}
+        {/* Desktop Sidebar (fixed so it never scrolls with page content) */}
         <aside
           className={cn(
-            "hidden lg:block sticky top-0 h-screen shrink-0 border-r border-line bg-[#12162b]/95 backdrop-blur-sm transition-all duration-200",
+            "hidden lg:block fixed inset-y-0 left-0 z-40 h-screen shrink-0 border-r border-line bg-[#12162b]/95 backdrop-blur-sm transition-all duration-200",
             collapsed ? "w-[74px]" : "w-[254px]"
           )}
         >
@@ -295,7 +295,12 @@ export function AppShell({
         )}
 
         {/* Main Column */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col transition-all duration-200",
+            collapsed ? "lg:pl-[74px]" : "lg:pl-[254px]"
+          )}
+        >
           <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-line bg-[#0f1224]/90 px-4 sm:px-7 backdrop-blur-md">
             <div className="flex items-center gap-3 min-w-0">
               <button

@@ -16,7 +16,7 @@ body {
   padding: 0;
   background-color: #0f1224;
   color: #f3f6ff;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Playful subtle RPG world background */
