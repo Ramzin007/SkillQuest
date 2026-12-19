@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
 import { prisma } from "@/lib/prisma";
@@ -9,7 +10,7 @@ export interface AuthenticatedUser {
   image?: string | null;
 }
 
-export async function getSessionUser(): Promise<AuthenticatedUser | null> {
+export const getSessionUser = cache(async (): Promise<AuthenticatedUser | null> => {
   const session = await auth();
   if (!session?.user?.id) return null;
   return {
@@ -18,7 +19,7 @@ export async function getSessionUser(): Promise<AuthenticatedUser | null> {
     name: session.user.name,
     image: session.user.image,
   };
-}
+});
 
 export async function requireUser(): Promise<AuthenticatedUser> {
   const user = await getSessionUser();
@@ -58,7 +59,7 @@ export class BadRequestError extends Error {
   }
 }
 
-export async function ensureUserProfile(userId: string, fallbackName = "Adventurer") {
+export const ensureUserProfile = cache(async (userId: string, fallbackName = "Adventurer") => {
   const existing = await prisma.profile.findUnique({ where: { userId } });
   if (existing) return existing;
   return prisma.profile.create({
@@ -72,13 +73,20 @@ export async function ensureUserProfile(userId: string, fallbackName = "Adventur
       longestStreak: 0,
     },
   });
-}
+});
 
 /**
  * Lazily clones seeded project templates into user-owned Project records so
  * every user gets isolated milestones, checklist items, repo URLs, and notes.
+ * Fast-exits once the user already has all starter projects.
  */
 export async function ensureUserStarterProjects(userId: string) {
+  const [templateCount, userStarterCount] = await Promise.all([
+    prisma.project.count({ where: { isTemplate: true, userId: null } }),
+    prisma.project.count({ where: { userId, isTemplate: false, slug: { not: null } } }),
+  ]);
+  if (templateCount === 0 || userStarterCount >= templateCount) return;
+
   const templates = await prisma.project.findMany({
     where: { isTemplate: true, userId: null },
     include: {
@@ -87,7 +95,6 @@ export async function ensureUserStarterProjects(userId: string) {
       prerequisites: true,
     },
   });
-  if (templates.length === 0) return;
 
   const existingSlugs = new Set(
     (

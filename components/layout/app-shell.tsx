@@ -76,9 +76,14 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [navPending, setNavPending] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    setNavPending(false);
+  }, [pathname]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -169,7 +174,11 @@ export function AppShell({
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => setMobileOpen(false)}
+                  prefetch={true}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    if (!active) setNavPending(true);
+                  }}
                   title={collapsed ? item.label : undefined}
                   className={cn(
                     "group flex items-center gap-3 rounded-xl px-2.5 py-2 text-[13px] font-bold transition-all border",
@@ -210,7 +219,11 @@ export function AppShell({
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => setMobileOpen(false)}
+                  prefetch={true}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    if (!active) setNavPending(true);
+                  }}
                   title={collapsed ? item.label : undefined}
                   className={cn(
                     "flex items-center gap-3 rounded-xl px-2.5 py-2 text-[13px] font-bold transition-all border",
@@ -301,6 +314,11 @@ export function AppShell({
             collapsed ? "lg:pl-[74px]" : "lg:pl-[254px]"
           )}
         >
+          {navPending && (
+            <div className="fixed top-0 left-0 right-0 z-[120] h-[3px] overflow-hidden bg-transparent pointer-events-none">
+              <div className="h-full w-1/3 bg-gradient-to-r from-[#29b6f6] via-[#9be931] to-[#ffc800] animate-pulse rounded-r-full" />
+            </div>
+          )}
           <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-line bg-[#0f1224]/90 px-4 sm:px-7 backdrop-blur-md">
             <div className="flex items-center gap-3 min-w-0">
               <button

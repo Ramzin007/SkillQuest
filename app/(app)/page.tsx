@@ -15,7 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { ensureUserProfile, ensureUserStarterProjects, requireUser } from "@/lib/auth/session";
+import { ensureUserProfile, requireUser } from "@/lib/auth/session";
 import { evaluateAllTopicStatesForUser } from "@/lib/engines/dependency";
 import { getLevelProgress } from "@/lib/engines/gamification";
 import { formatRelativeDate, getPeriodKey } from "@/lib/utils";
@@ -27,7 +27,6 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const user = await requireUser();
   const profile = await ensureUserProfile(user.id, user.name ?? "Adventurer");
-  await ensureUserStarterProjects(user.id);
 
   const dailyKey = getPeriodKey("DAILY");
   const weeklyKey = getPeriodKey("WEEKLY");

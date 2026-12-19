@@ -7,9 +7,12 @@ import { motion } from "framer-motion";
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   Bookmark,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CircleHelp,
   Clock,
   ExternalLink,
@@ -90,57 +93,68 @@ const STATUS_META: Record<
   TopicStatus,
   {
     label: string;
+    short: string;
     color: string;
     ring: string;
     bg: string;
     bottomBorder: string;
+    cardStyle: string;
     badgeVariant: "lime" | "blue" | "amber" | "default" | "emerald";
   }
 > = {
   COMPLETED: {
     label: "Completed",
+    short: "Done",
     color: "#34d399",
     ring: "border-emerald-300/70",
     bg: "from-[#22c55e] to-[#0f9d58]",
     bottomBorder: "border-b-[#0a6b3c]",
+    cardStyle: "border-emerald-400/35 bg-[#122620] hover:border-emerald-300/65",
     badgeVariant: "emerald",
   },
   IN_PROGRESS: {
     label: "In Progress",
+    short: "Active",
     color: "#29b6f6",
     ring: "border-[#75d4ff]",
     bg: "from-[#38bdf8] to-[#0284c7]",
     bottomBorder: "border-b-[#075985]",
+    cardStyle: "border-[#29b6f6]/50 bg-[#14233b] hover:border-[#75d4ff]",
     badgeVariant: "blue",
   },
   ASSESSMENT_PENDING: {
     label: "Assessment Pending",
+    short: "Exam",
     color: "#ffc800",
     ring: "border-[#ffe169]",
     bg: "from-[#facc15] to-[#d97706]",
     bottomBorder: "border-b-[#92400e]",
+    cardStyle: "border-[#ffc800]/50 bg-[#261f12] hover:border-[#ffe169]",
     badgeVariant: "amber",
   },
   AVAILABLE: {
     label: "Available",
+    short: "Open",
     color: "#9be931",
     ring: "border-[#c7ff6b]",
     bg: "from-[#a7f143] to-[#58cc02]",
     bottomBorder: "border-b-[#3b8a00]",
+    cardStyle: "border-[#9be931]/45 bg-[#192338] hover:border-[#c7ff6b]",
     badgeVariant: "lime",
   },
   LOCKED: {
     label: "Locked",
+    short: "Locked",
     color: "#6e7aa8",
     ring: "border-[#394270]",
     bg: "from-[#252c52] to-[#1a2040]",
     bottomBorder: "border-b-[#11152c]",
+    cardStyle: "border-line bg-[#141830]/75 opacity-80 hover:opacity-100",
     badgeVariant: "default",
   },
 };
 
-// Horizontal offsets creating a playful winding Duolingo/Pokémon trail
-const TRAIL_OFFSETS = [0, -72, -110, -72, 0, 72, 110, 72];
+type FilterMode = "ALL" | "OPEN" | "COMPLETED" | "LOCKED";
 
 export function RoadmapExplorer({
   roadmap,
@@ -165,6 +179,8 @@ export function RoadmapExplorer({
   const { notify, notifyXp } = useToast();
   const [modules, setModules] = useState<ExplorerModule[]>(initialModules);
   const [viewMode, setViewMode] = useState<"tree" | "list">("tree");
+  const [filter, setFilter] = useState<FilterMode>("ALL");
+  const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (!initialTopicSlug) return null;
     for (const m of initialModules) {
@@ -202,6 +218,17 @@ export function RoadmapExplorer({
     setNoteDraft({ ...topic.note });
   };
 
+  const toggleModule = (id: string) => {
+    setCollapsedModules((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const allCollapsed = modules.every((m) => collapsedModules[m.id]);
+  const toggleAllModules = () => {
+    const next: Record<string, boolean> = {};
+    for (const m of modules) next[m.id] = !allCollapsed;
+    setCollapsedModules(next);
+  };
+
   const stats = useMemo(() => {
     const all = modules.flatMap((m) => m.topics);
     const done = all.filter((t) => t.status === "COMPLETED").length;
@@ -215,6 +242,13 @@ export function RoadmapExplorer({
       percent: all.length > 0 ? Math.round((done / all.length) * 100) : 0,
     };
   }, [modules]);
+
+  const matchesFilter = (status: TopicStatus) => {
+    if (filter === "ALL") return true;
+    if (filter === "COMPLETED") return status === "COMPLETED";
+    if (filter === "LOCKED") return status === "LOCKED";
+    return status === "AVAILABLE" || status === "IN_PROGRESS" || status === "ASSESSMENT_PENDING";
+  };
 
   const updateTopicProgress = async (topic: ExplorerTopic, action: "START" | "COMPLETE") => {
     setBusyId(topic.id);
@@ -243,7 +277,11 @@ export function RoadmapExplorer({
       if (action === "COMPLETE") {
         notifyXp(data.xp, data.unlockedAchievements);
         if (!data.xp?.awarded) {
-          notify({ kind: "info", title: "Topic already completed", subtitle: "XP is awarded once per topic." });
+          notify({
+            kind: "info",
+            title: "Topic already completed",
+            subtitle: "XP is awarded once per topic.",
+          });
         }
       } else {
         notify({ kind: "info", title: `Quest started: ${topic.title}` });
@@ -295,11 +333,6 @@ export function RoadmapExplorer({
         ),
       }))
     );
-    notify({
-      kind: "info",
-      title: data.completed ? "Resource marked complete" : "Resource unchecked",
-      subtitle: "Topic completion still requires finishing the skill node directly.",
-    });
   };
 
   const saveNote = async () => {
@@ -333,61 +366,69 @@ export function RoadmapExplorer({
     }
   };
 
-  let globalIndex = 0;
+  let runningStep = 0;
 
   return (
-    <div className="space-y-6">
-      {/* Header World Banner */}
+    <div className="space-y-5">
+      {/* Compact Header World Banner */}
       <div>
         <Link
           href="/roadmaps"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9aa5cb] hover:text-white mb-4"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9aa5cb] hover:text-white mb-3"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> All roadmaps
         </Link>
 
-        <div className="relative overflow-hidden card-tactile p-5 sm:p-6">
+        <div className="relative overflow-hidden card-tactile p-5">
           <div
-            className="pointer-events-none absolute -top-16 -right-16 h-52 w-52 rounded-full blur-3xl opacity-25"
+            className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full blur-3xl opacity-20"
             style={{ backgroundColor: roadmap.accentColor }}
           />
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start gap-4">
+            <div className="flex items-center gap-3.5">
               <div
-                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-2xl font-extrabold border-b-4 border-black/30"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xl font-extrabold border-b-[3px] border-black/30"
                 style={{ color: roadmap.accentColor, backgroundColor: `${roadmap.accentColor}26` }}
               >
                 {roadmap.icon}
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-[#9aa5cb]">
+                  <span className="font-mono text-[11px] font-bold text-[#9aa5cb]">
                     WORLD {roadmap.code}
                   </span>
                   <Badge variant="blue">{roadmap.category}</Badge>
-                  <Badge>~{roadmap.estimatedHours}h est.</Badge>
+                  <span className="font-mono text-[11px] text-[#9aa5cb]">
+                    {stats.done}/{stats.total} done · ~{roadmap.estimatedHours}h
+                  </span>
                 </div>
-                <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold text-white">
+                <h1 className="mt-0.5 text-xl sm:text-2xl font-extrabold text-white">
                   {roadmap.title}
                 </h1>
-                <p className="mt-1 text-sm text-[#a6b2db] max-w-2xl">{roadmap.description}</p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 self-start md:self-center">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={toggleAllModules}
+                className="inline-flex items-center gap-1 rounded-xl border border-line bg-[#141830] px-3 py-1.5 text-xs font-bold text-[#a6b2db] hover:text-white transition-colors"
+              >
+                {allCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+                {allCollapsed ? "Expand all" : "Collapse all"}
+              </button>
               <button
                 onClick={() => setViewMode("tree")}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
                   viewMode === "tree"
                     ? "border-[#9be931]/50 bg-[#9be931]/15 text-[#c7ff6b]"
                     : "border-line text-[#a6b2db] hover:text-white"
                 }`}
               >
-                <GitBranch className="h-3.5 w-3.5" /> Skill Tree
+                <GitBranch className="h-3.5 w-3.5" /> Map
               </button>
               <button
                 onClick={() => setViewMode("list")}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
                   viewMode === "list"
                     ? "border-[#9be931]/50 bg-[#9be931]/15 text-[#c7ff6b]"
                     : "border-line text-[#a6b2db] hover:text-white"
@@ -398,238 +439,230 @@ export function RoadmapExplorer({
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-line text-xs">
-            <div>
-              <span className="text-[#9aa5cb] font-medium">Progress</span>
-              <p className="font-mono text-lg font-extrabold text-white">{stats.percent}%</p>
-            </div>
-            <div>
-              <span className="text-[#9aa5cb] font-medium">Completed</span>
-              <p className="font-mono text-lg font-extrabold text-emerald-300">
-                {stats.done} / {stats.total}
-              </p>
-            </div>
-            <div>
-              <span className="text-[#9aa5cb] font-medium">Unlocked</span>
-              <p className="font-mono text-lg font-extrabold text-[#c7ff6b]">{stats.available}</p>
-            </div>
-            <div>
-              <span className="text-[#9aa5cb] font-medium">Locked</span>
-              <p className="font-mono text-lg font-extrabold text-[#7f8dbe]">{stats.locked}</p>
-            </div>
-          </div>
-          <ProgressBar value={stats.percent} color={roadmap.accentColor} className="mt-3" height="h-2.5" />
+          <ProgressBar value={stats.percent} color={roadmap.accentColor} className="mt-4" height="h-2" />
         </div>
       </div>
 
-      {/* State Legend */}
-      <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
-        {(["COMPLETED", "AVAILABLE", "IN_PROGRESS", "ASSESSMENT_PENDING", "LOCKED"] as TopicStatus[]).map((st) => (
-          <div key={st} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-3 py-1">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: STATUS_META[st].color }} />
-            <span className="text-[#dce3fa]">{STATUS_META[st].label}</span>
-          </div>
-        ))}
+      {/* Filter Pills + Chapter Jump Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { key: "ALL", label: `All (${stats.total})` },
+              { key: "OPEN", label: `Unlocked (${stats.available})` },
+              { key: "COMPLETED", label: `Done (${stats.done})` },
+              { key: "LOCKED", label: `Locked (${stats.locked})` },
+            ] as { key: FilterMode; label: string }[]
+          ).map((f) => (
+            <button
+              key={f.key}
+              onClick={() => setFilter(f.key)}
+              className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                filter === f.key
+                  ? "border-[#9be931]/50 bg-[#9be931]/15 text-[#c7ff6b]"
+                  : "border-line bg-panel text-[#a6b2db] hover:text-white"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {modules.map((m) => (
+            <a
+              key={m.id}
+              href={`#chapter-${m.order}`}
+              onClick={() => setCollapsedModules((p) => ({ ...p, [m.id]: false }))}
+              className="rounded-lg border border-line bg-[#141830] px-2.5 py-1 font-mono text-[11px] font-bold text-[#a6b2db] hover:border-[#29b6f6]/50 hover:text-white"
+            >
+              Ch {m.order}
+            </a>
+          ))}
+        </div>
       </div>
 
-      {/* Modules */}
-      <div className="space-y-8">
+      {/* Compact Collapsible Chapters */}
+      <div className="space-y-4">
         {modules.map((mod) => {
+          const visibleTopics = mod.topics.filter((t) => matchesFilter(t.status));
           const modDone = mod.topics.filter((t) => t.status === "COMPLETED").length;
+          const modPct =
+            mod.topics.length > 0 ? Math.round((modDone / mod.topics.length) * 100) : 0;
+          const isCollapsed = Boolean(collapsedModules[mod.id]);
+
+          if (filter !== "ALL" && visibleTopics.length === 0) return null;
+
           return (
-            <section key={mod.id} className="space-y-4">
-              {/* Chapter Banner */}
-              <div
-                className="rounded-2xl border border-lineStrong px-5 py-4 flex items-center justify-between gap-4"
+            <section
+              key={mod.id}
+              id={`chapter-${mod.order}`}
+              className="card-tactile overflow-hidden scroll-mt-20"
+            >
+              <button
+                onClick={() => toggleModule(mod.id)}
+                className="w-full px-5 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-panelHover/60 transition-colors"
                 style={{
-                  background: `linear-gradient(120deg, ${roadmap.accentColor}22 0%, #191e3a 65%)`,
+                  background: `linear-gradient(110deg, ${roadmap.accentColor}1c 0%, transparent 60%)`,
                 }}
               >
-                <div>
-                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#c4cff5]">
-                    Chapter {mod.order}
+                <div className="min-w-0 flex items-center gap-3">
+                  <span
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-extrabold border border-white/10"
+                    style={{ color: roadmap.accentColor, backgroundColor: `${roadmap.accentColor}20` }}
+                  >
+                    {mod.order}
                   </span>
-                  <h2 className="text-lg font-extrabold text-white">{mod.title}</h2>
-                  {mod.description && (
-                    <p className="text-xs text-[#a9b4da] mt-0.5">{mod.description}</p>
-                  )}
-                </div>
-                <div className="shrink-0 rounded-xl bg-[#12162b]/80 border border-line px-3 py-1.5 font-mono text-xs font-extrabold text-white">
-                  {modDone} / {mod.topics.length}
-                </div>
-              </div>
-
-              {viewMode === "tree" ? (
-                /* Connected Winding Adventure Skill Tree */
-                <div className="relative py-4">
-                  <div className="flex flex-col items-center">
-                    {mod.topics.map((topic, idx) => {
-                      const meta = STATUS_META[topic.status];
-                      const isLocked = topic.status === "LOCKED";
-                      const offset = TRAIL_OFFSETS[globalIndex % TRAIL_OFFSETS.length];
-                      const nextOffset =
-                        TRAIL_OFFSETS[(globalIndex + 1) % TRAIL_OFFSETS.length];
-                      globalIndex++;
-                      const crossRoadmapPrereqs = topic.allPrerequisites.filter(
-                        (p) => p.roadmapSlug !== roadmap.slug
-                      );
-
-                      const hasNext = idx < mod.topics.length - 1;
-                      const lineColor =
-                        topic.status === "COMPLETED" ? "#34d399" : "#323c70";
-
-                      return (
-                        <div key={topic.id} className="relative flex flex-col items-center w-full max-w-2xl">
-                          <motion.div
-                            initial={{ opacity: 0, y: 12 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.22, delay: Math.min(idx * 0.04, 0.25) }}
-                            className="relative z-10 flex flex-col sm:flex-row items-center gap-3 sm:gap-4 w-full justify-center"
-                            style={{ transform: undefined }}
-                          >
-                            {/* Winding offset wrapper on desktop only */}
-                            <div
-                              className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4 transition-transform"
-                              style={{
-                                transform: `translateX(${Math.round(offset * 0.6)}px)`,
-                              }}
-                            >
-                              <button
-                                onClick={() => openTopic(topic)}
-                                className={`group relative flex h-20 w-20 sm:h-22 sm:w-22 shrink-0 items-center justify-center rounded-full border-[3px] border-b-[6px] bg-gradient-to-b ${meta.bg} ${meta.ring} ${meta.bottomBorder} shadow-xl transition-transform hover:scale-105 active:translate-y-1 active:border-b-[3px]`}
-                                aria-label={`${topic.title} (${meta.label})`}
-                              >
-                                {topic.status === "AVAILABLE" && (
-                                  <span className="absolute -inset-2 rounded-full border-2 border-[#9be931]/50 animate-pulse pointer-events-none" />
-                                )}
-                                {topic.status === "ASSESSMENT_PENDING" && (
-                                  <span className="absolute -inset-2 rounded-full border-2 border-[#ffc800]/55 animate-pulse pointer-events-none" />
-                                )}
-                                {isLocked ? (
-                                  <Lock className="h-7 w-7 text-[#8d99c7]" />
-                                ) : topic.status === "COMPLETED" ? (
-                                  <Star className="h-8 w-8 text-[#fff3a1] fill-[#ffe169]" />
-                                ) : topic.status === "ASSESSMENT_PENDING" ? (
-                                  <CircleHelp className="h-8 w-8 text-[#2b1f00]" />
-                                ) : (
-                                  <Play className="h-7 w-7 text-[#0c2000] fill-current ml-0.5" />
-                                )}
-                                <span className="absolute -bottom-2 rounded-full border border-lineStrong bg-[#12162b] px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#c7ff6b]">
-                                  +{topic.xpReward}
-                                </span>
-                              </button>
-
-                              {/* Label card attached beside node */}
-                              <button
-                                onClick={() => openTopic(topic)}
-                                className={`w-64 sm:w-72 text-left rounded-2xl border p-3.5 transition-all ${
-                                  isLocked
-                                    ? "border-line bg-[#141830]/80 opacity-80 hover:opacity-100"
-                                    : topic.status === "COMPLETED"
-                                      ? "border-emerald-400/35 bg-[#122620] hover:border-emerald-300/60"
-                                      : "border-lineStrong bg-panel hover:border-[#9be931]/60 hover:bg-panelHover"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <Badge variant={meta.badgeVariant}>{meta.label}</Badge>
-                                  <span className="font-mono text-[11px] text-[#9aa5cb]">
-                                    {formatMinutes(topic.estimatedMinutes)}
-                                  </span>
-                                </div>
-                                <h3 className="mt-1.5 text-sm font-extrabold text-white leading-snug">
-                                  {topic.title}
-                                </h3>
-                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                  {topic.isPractical && <Badge variant="orange">Lab</Badge>}
-                                  {topic.requiresAssessment && <Badge variant="amber">Exam</Badge>}
-                                  {topic.resources.length > 0 && (
-                                    <Badge variant="blue">{topic.resources.length} res</Badge>
-                                  )}
-                                  {crossRoadmapPrereqs.length > 0 && (
-                                    <Badge variant="violet">
-                                      +{crossRoadmapPrereqs.length} cross-track
-                                    </Badge>
-                                  )}
-                                </div>
-                                {isLocked && topic.missingPrerequisites.length > 0 && (
-                                  <p className="mt-1.5 text-[11px] font-semibold text-rose-300">
-                                    Needs {topic.missingPrerequisites.length} prerequisite
-                                    {topic.missingPrerequisites.length > 1 ? "s" : ""}
-                                  </p>
-                                )}
-                              </button>
-                            </div>
-                          </motion.div>
-
-                          {/* SVG Winding Connector Path to Next Node */}
-                          {hasNext && (
-                            <svg
-                              width="320"
-                              height="52"
-                              viewBox="-160 0 320 52"
-                              className="overflow-visible pointer-events-none hidden sm:block -my-1"
-                              aria-hidden="true"
-                            >
-                              <path
-                                d={`M ${Math.round(offset * 0.6) - 140} 0 C ${Math.round(offset * 0.6) - 140} 26, ${Math.round(nextOffset * 0.6) - 140} 26, ${Math.round(nextOffset * 0.6) - 140} 52`}
-                                stroke={lineColor}
-                                strokeWidth="6"
-                                strokeLinecap="round"
-                                strokeDasharray={topic.status === "COMPLETED" ? undefined : "8 8"}
-                                fill="none"
-                              />
-                            </svg>
-                          )}
-                          {hasNext && (
-                            <div
-                              className="h-8 w-1.5 rounded-full sm:hidden my-1"
-                              style={{ backgroundColor: lineColor }}
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
+                      {mod.title}
+                    </h2>
+                    {mod.description && (
+                      <p className="text-xs text-[#9aa5cb] truncate hidden sm:block">
+                        {mod.description}
+                      </p>
+                    )}
                   </div>
                 </div>
-              ) : (
-                /* Clean Accessible List View */
-                <div className="card-tactile divide-y divide-line overflow-hidden">
-                  {mod.topics.map((topic) => {
-                    const meta = STATUS_META[topic.status];
-                    return (
-                      <button
-                        key={topic.id}
-                        onClick={() => openTopic(topic)}
-                        className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-panelHover transition-colors"
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          {topic.status === "LOCKED" ? (
-                            <Lock className="h-4 w-4 text-[#7f8dbe] shrink-0" />
-                          ) : topic.status === "COMPLETED" ? (
-                            <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
-                          ) : (
-                            <span
-                              className="h-3 w-3 rounded-full shrink-0"
-                              style={{ backgroundColor: meta.color }}
-                            />
-                          )}
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-white truncate">{topic.title}</p>
-                            <p className="text-xs text-[#9aa5cb] truncate">
-                              {formatMinutes(topic.estimatedMinutes)} · {topic.difficulty}
-                              {topic.resources.length > 0 && ` · ${topic.resources.length} resource(s)`}
-                            </p>
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="hidden sm:block w-20">
+                    <ProgressBar value={modPct} color={roadmap.accentColor} height="h-1.5" />
+                  </div>
+                  <span className="font-mono text-xs font-bold text-[#dce3fa]">
+                    {modDone}/{mod.topics.length}
+                  </span>
+                  {isCollapsed ? (
+                    <ChevronDown className="h-4 w-4 text-[#9aa5cb]" />
+                  ) : (
+                    <ChevronUp className="h-4 w-4 text-[#9aa5cb]" />
+                  )}
+                </div>
+              </button>
+
+              {!isCollapsed && (
+                <div className="border-t border-line p-4 sm:p-5">
+                  {viewMode === "tree" ? (
+                    /* Compact Multi-Column Connected Skill Map (3–4 nodes per row!) */
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                      {visibleTopics.map((topic, idx) => {
+                        const meta = STATUS_META[topic.status];
+                        const isLocked = topic.status === "LOCKED";
+                        runningStep++;
+                        const stepNum = runningStep;
+                        const hasNext = idx < visibleTopics.length - 1;
+                        const crossCount = topic.allPrerequisites.filter(
+                          (p) => p.roadmapSlug !== roadmap.slug
+                        ).length;
+
+                        return (
+                          <div key={topic.id} className="relative">
+                            <motion.button
+                              initial={{ opacity: 0, y: 8 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ duration: 0.16, delay: Math.min(idx * 0.025, 0.15) }}
+                              onClick={() => openTopic(topic)}
+                              className={`group relative w-full h-full text-left rounded-2xl border border-b-[3px] p-3.5 flex flex-col gap-2.5 transition-all hover:-translate-y-0.5 ${meta.cardStyle}`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <div
+                                    className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-b-[3px] bg-gradient-to-b ${meta.bg} ${meta.ring} ${meta.bottomBorder}`}
+                                  >
+                                    {isLocked ? (
+                                      <Lock className="h-4 w-4 text-[#9aa5cb]" />
+                                    ) : topic.status === "COMPLETED" ? (
+                                      <Star className="h-4 w-4 text-[#fff3a1] fill-[#ffe169]" />
+                                    ) : topic.status === "ASSESSMENT_PENDING" ? (
+                                      <CircleHelp className="h-4 w-4 text-[#2b1f00]" />
+                                    ) : (
+                                      <Play className="h-3.5 w-3.5 text-[#0c2000] fill-current ml-0.5" />
+                                    )}
+                                  </div>
+                                  <span className="font-mono text-[10px] font-bold text-[#8d99c7]">
+                                    #{stepNum}
+                                  </span>
+                                </div>
+                                <span className="font-mono text-[11px] font-extrabold text-[#c7ff6b]">
+                                  +{topic.xpReward}
+                                </span>
+                              </div>
+
+                              <h3 className="text-sm font-extrabold text-white leading-snug line-clamp-2 group-hover:text-[#c7ff6b] transition-colors">
+                                {topic.title}
+                              </h3>
+
+                              <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+                                <Badge variant={meta.badgeVariant}>{meta.short}</Badge>
+                                {topic.isPractical && <Badge variant="orange">Lab</Badge>}
+                                {topic.requiresAssessment && <Badge variant="amber">Exam</Badge>}
+                                {crossCount > 0 && <Badge variant="violet">+{crossCount} link</Badge>}
+                                <span className="ml-auto font-mono text-[10px] text-[#8d99c7]">
+                                  {formatMinutes(topic.estimatedMinutes)}
+                                </span>
+                              </div>
+
+                              {isLocked && topic.missingPrerequisites.length > 0 && (
+                                <p className="text-[11px] font-semibold text-rose-300 leading-tight">
+                                  Needs {topic.missingPrerequisites.length} prereq
+                                  {topic.missingPrerequisites.length > 1 ? "s" : ""}
+                                </p>
+                              )}
+                            </motion.button>
+
+                            {/* Compact connector arrow on desktop rows */}
+                            {hasNext && (
+                              <ArrowRight
+                                className="hidden xl:block absolute -right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 z-10 pointer-events-none"
+                                style={{
+                                  color: topic.status === "COMPLETED" ? "#34d399" : "#3b4780",
+                                }}
+                                aria-hidden="true"
+                              />
+                            )}
                           </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <Badge variant={meta.badgeVariant}>{meta.label}</Badge>
-                          <span className="font-mono text-xs font-bold text-[#c7ff6b]">
-                            +{topic.xpReward} XP
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    /* Ultra-Compact List View */
+                    <div className="divide-y divide-line -m-4 sm:-m-5">
+                      {visibleTopics.map((topic) => {
+                        const meta = STATUS_META[topic.status];
+                        return (
+                          <button
+                            key={topic.id}
+                            onClick={() => openTopic(topic)}
+                            className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left hover:bg-panelHover transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              {topic.status === "LOCKED" ? (
+                                <Lock className="h-3.5 w-3.5 text-[#7f8dbe] shrink-0" />
+                              ) : topic.status === "COMPLETED" ? (
+                                <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                              ) : (
+                                <span
+                                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: meta.color }}
+                                />
+                              )}
+                              <span className="text-sm font-bold text-white truncate">
+                                {topic.title}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="hidden sm:inline font-mono text-[11px] text-[#8d99c7]">
+                                {formatMinutes(topic.estimatedMinutes)}
+                              </span>
+                              <Badge variant={meta.badgeVariant}>{meta.short}</Badge>
+                              <span className="font-mono text-xs font-bold text-[#c7ff6b] w-11 text-right">
+                                +{topic.xpReward}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -737,7 +770,6 @@ export function RoadmapExplorer({
               </button>
             </div>
 
-            {/* Actions */}
             <div className="flex flex-wrap gap-2.5">
               {selectedTopic.status === "AVAILABLE" && (
                 <Button
@@ -765,7 +797,6 @@ export function RoadmapExplorer({
               )}
             </div>
 
-            {/* Linked Assessments */}
             {selectedTopic.assessments.length > 0 && (
               <div className="space-y-2.5">
                 <h3 className="eyebrow text-[#ffe169]">
@@ -792,7 +823,6 @@ export function RoadmapExplorer({
               </div>
             )}
 
-            {/* Resources */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="eyebrow">Learning Resources ({selectedTopic.resources.length})</h3>
@@ -800,52 +830,45 @@ export function RoadmapExplorer({
                   Manage library
                 </Link>
               </div>
-              {selectedTopic.resources.length === 0 ? (
-                <div className="rounded-xl border border-line bg-[#161b35] p-4 text-xs text-[#9aa5cb]">
-                  No resources attached yet.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {selectedTopic.resources.map((r) => (
-                    <div
-                      key={r.id}
-                      className="flex items-start gap-3 rounded-xl border border-line bg-[#161b35] p-3.5"
+              <div className="space-y-2">
+                {selectedTopic.resources.map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex items-start gap-3 rounded-xl border border-line bg-[#161b35] p-3.5"
+                  >
+                    <button
+                      onClick={() => toggleResource(selectedTopic.id, r.id)}
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                        r.completed
+                          ? "border-[#9be931] bg-[#9be931] text-[#102100]"
+                          : "border-lineStrong hover:border-[#9be931]"
+                      }`}
+                      aria-label="Toggle resource completed"
                     >
-                      <button
-                        onClick={() => toggleResource(selectedTopic.id, r.id)}
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
-                          r.completed
-                            ? "border-[#9be931] bg-[#9be931] text-[#102100]"
-                            : "border-lineStrong hover:border-[#9be931]"
-                        }`}
-                        aria-label="Toggle resource completed"
+                      {r.completed && <Check className="h-3.5 w-3.5" />}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <a
+                        href={r.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-sm font-bold text-white hover:text-[#c7ff6b]"
                       >
-                        {r.completed && <Check className="h-3.5 w-3.5" />}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <a
-                          href={r.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-sm font-bold text-white hover:text-[#c7ff6b]"
-                        >
-                          <span className="truncate">{r.name}</span>
-                          <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                        </a>
-                        {r.description && (
-                          <p className="mt-0.5 text-xs text-[#a6b2db]">{r.description}</p>
-                        )}
-                        <p className="mt-1 font-mono text-[11px] text-[#8d99c7]">
-                          {r.resourceType} · {formatMinutes(r.durationMinutes)}
-                        </p>
-                      </div>
+                        <span className="truncate">{r.name}</span>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                      </a>
+                      {r.description && (
+                        <p className="mt-0.5 text-xs text-[#a6b2db]">{r.description}</p>
+                      )}
+                      <p className="mt-1 font-mono text-[11px] text-[#8d99c7]">
+                        {r.resourceType} · {formatMinutes(r.durationMinutes)}
+                      </p>
                     </div>
-                  ))}
-                </div>
-              )}
+                  </div>
+                ))}
+              </div>
             </div>
 
-            {/* Notes & Revision */}
             <div className="space-y-3 border-t border-line pt-5">
               <div className="flex items-center justify-between">
                 <h3 className="eyebrow">Notes & Revision</h3>
