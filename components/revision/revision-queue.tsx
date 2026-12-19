@@ -33,9 +33,19 @@ interface NoteItem {
 export function RevisionQueue({
   schedules: initialSchedules,
   notes,
+  completedLessons,
 }: {
   schedules: ScheduleItem[];
   notes: NoteItem[];
+  completedLessons: {
+    id: string;
+    topicTitle: string;
+    topicSlug: string;
+    roadmapTitle: string;
+    roadmapSlug: string;
+    xpReward: number;
+    completedAt: string;
+  }[];
 }) {
   const { notify, notifyXp } = useToast();
   const [schedules, setSchedules] = useState(initialSchedules);
@@ -185,6 +195,31 @@ export function RevisionQueue({
                 {n.keyConcepts && (
                   <p className="mt-2 text-xs text-[#b5c0cf] line-clamp-2">{n.keyConcepts}</p>
                 )}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+      {completedLessons.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="eyebrow">Completed Lesson History ({completedLessons.length})</h2>
+          <div className="card-tactile divide-y divide-line overflow-hidden">
+            {completedLessons.map((c) => (
+              <Link
+                key={c.id}
+                href={`/roadmaps/${c.roadmapSlug}?topic=${c.topicSlug}`}
+                className="flex items-center justify-between gap-3 px-4 py-3 text-xs hover:bg-panelHover transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-white truncate">{c.topicTitle}</p>
+                  <p className="text-[#9aa5cb]">{c.roadmapTitle}</p>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="font-mono text-[#c7ff6b] font-bold">+{c.xpReward} XP</span>
+                  <span className="text-[#8d99c7]">
+                    {new Date(c.completedAt).toLocaleDateString()}
+                  </span>
+                </div>
               </Link>
             ))}
           </div>

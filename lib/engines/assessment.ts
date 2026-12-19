@@ -1,6 +1,31 @@
 import type { Question } from "@prisma/client";
 import { isValidHttpUrl } from "@/lib/utils";
 
+export const ALLOWED_CODING_HOSTS = [
+  "leetcode.com",
+  "github.com",
+  "gist.github.com",
+  "neetcode.io",
+  "geeksforgeeks.org",
+  "codeforces.com",
+  "hackerrank.com",
+  "atcoder.jp",
+  "codechef.com",
+] as const;
+
+export function isAllowedCodingSubmissionUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!isValidHttpUrl(trimmed)) return false;
+  try {
+    const host = new URL(trimmed).hostname.toLowerCase().replace(/^www\./, "");
+    return ALLOWED_CODING_HOSTS.some(
+      (allowed) => host === allowed || host.endsWith("." + allowed)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export interface GradedAnswer {
   questionId: string;
   selectedAnswer: unknown;
@@ -33,8 +58,8 @@ export function gradeQuestion(question: Question, submitted: unknown): GradedAns
       isCorrect = a.length === b.length && a.every((v, i) => v === b[i]);
     }
   } else if (question.type === "CODING_EXTERNAL") {
-    // We honestly validate external solution URLs (e.g. LeetCode/GitHub) rather than faking code execution.
-    isCorrect = typeof submitted === "string" && isValidHttpUrl(submitted.trim());
+    // Reject unrelated domains & unsafe schemes; only accept real coding platform URLs.
+    isCorrect = typeof submitted === "string" && isAllowedCodingSubmissionUrl(submitted);
   } else if (question.type === "PRACTICAL_CHECK") {
     isCorrect = submitted === true || (typeof submitted === "string" && submitted.trim().length >= 5);
   }

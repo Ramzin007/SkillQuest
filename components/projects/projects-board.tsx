@@ -7,6 +7,7 @@ import { ArrowRight, CheckCircle2, Lock, Plus, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, ProgressBar, Select, Textarea } from "@/components/ui/controls";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/gamification/xp-toast";
 
 export interface ProjectSummary {
@@ -37,6 +38,8 @@ export function ProjectsBoard({
   const { notify } = useToast();
   const [projects, setProjects] = useState(initialProjects);
   const [open, setOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -101,11 +104,18 @@ export function ProjectsBoard({
     ]);
   };
 
-  const deleteProject = async (id: string) => {
-    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setProjects((prev) => prev.filter((p) => p.id !== id));
-      notify({ kind: "info", title: "Custom project removed" });
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/projects/${pendingDelete.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setProjects((prev) => prev.filter((p) => p.id !== pendingDelete.id));
+        notify({ kind: "info", title: "Custom project removed" });
+      }
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
     }
   };
 
@@ -164,11 +174,11 @@ export function ProjectsBoard({
                   <span className="font-mono text-xs font-semibold text-lime">+{p.xpReward} XP</span>
                   {!p.isStarter && (
                     <button
-                      onClick={() => deleteProject(p.id)}
-                      className="text-[#697586] hover:text-rose-300"
+                      onClick={() => setPendingDelete(p)}
+                      className="text-[#8d99c7] hover:text-rose-300"
                       aria-label="Delete project"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   )}
                 </div>
@@ -279,6 +289,14 @@ export function ProjectsBoard({
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete custom project?"
+        description={`This will permanently delete "${pendingDelete?.title ?? ""}" and all of its milestones.`}
+        busy={deleting}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

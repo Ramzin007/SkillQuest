@@ -15,6 +15,7 @@ export default async function SettingsPage() {
         careerGoal: profile.careerGoal,
         targetRole: profile.targetRole,
         dailyGoalMinutes: profile.dailyGoalMinutes,
+        timezone: profile.timezone || "Asia/Kolkata",
         avatarUrl: profile.avatarUrl ?? "",
       }}
       email={user.email ?? ""}

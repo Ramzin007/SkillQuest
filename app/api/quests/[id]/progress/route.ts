@@ -14,14 +14,34 @@ export async function POST(
     const user = await requireApiUser();
     const { id: questId } = await context.params;
 
-    const quest = await prisma.quest.findFirst({
-      where: { id: questId, isActive: true, OR: [{ userId: null }, { userId: user.id }] },
-    });
+    const [quest, profile] = await Promise.all([
+      prisma.quest.findFirst({
+        where: { id: questId, isActive: true, OR: [{ userId: null }, { userId: user.id }] },
+      }),
+      prisma.profile.findUnique({ where: { userId: user.id }, select: { timezone: true } }),
+    ]);
+
     if (!quest) {
       return NextResponse.json({ error: "Quest not found." }, { status: 404 });
     }
 
-    const periodKey = getPeriodKey(quest.cadence);
+    // ANTI-CHEAT: Prevent manually farming XP on auto-tracked system quests.
+    // Users must perform the real activity (complete topic, pass assessment, log study time, etc.).
+    if (quest.userId === null && quest.actionType !== "MANUAL") {
+      return NextResponse.json(
+        {
+          error:
+            "This quest is tracked automatically! Complete the matching learning activity to earn progress and XP.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const periodKey = getPeriodKey(
+      quest.cadence,
+      new Date(),
+      profile?.timezone || "Asia/Kolkata"
+    );
 
     const out = await prisma.$transaction(async (tx) => {
       const existing = await tx.questProgress.findUnique({
@@ -68,6 +88,7 @@ export async function POST(
           amount: quest.xpReward,
           sourceType,
           sourceId: quest.id,
+          roadmapId: quest.roadmapId,
           description: `Quest completed: ${quest.title}`,
           idempotencyKey: `quest:${quest.id}:${periodKey}`,
         });

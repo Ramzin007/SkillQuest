@@ -28,6 +28,7 @@ export async function PATCH(req: Request) {
         careerGoal: data.careerGoal,
         targetRole: data.targetRole,
         dailyGoalMinutes: data.dailyGoalMinutes,
+        timezone: data.timezone || "Asia/Kolkata",
         avatarUrl: data.avatarUrl || null,
       },
       create: {
@@ -37,6 +38,7 @@ export async function PATCH(req: Request) {
         careerGoal: data.careerGoal,
         targetRole: data.targetRole,
         dailyGoalMinutes: data.dailyGoalMinutes,
+        timezone: data.timezone || "Asia/Kolkata",
         avatarUrl: data.avatarUrl || null,
       },
     });

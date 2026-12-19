@@ -14,6 +14,7 @@ export const loginSchema = z.object({
 export const resourceSchema = z.object({
   topicId: z.string().min(1, "Topic is required"),
   name: z.string().trim().min(2, "Name is required").max(160),
+  platform: z.string().trim().min(1).max(60).optional().default("Official"),
   description: z.string().trim().max(600).optional().default(""),
   url: z
     .string()
@@ -118,6 +119,7 @@ export const profileUpdateSchema = z.object({
   careerGoal: z.string().trim().min(3).max(200),
   targetRole: z.string().trim().min(2).max(80),
   dailyGoalMinutes: z.coerce.number().int().min(10).max(480),
+  timezone: z.string().trim().min(2).max(64).optional().default("Asia/Kolkata"),
   avatarUrl: z
     .string()
     .trim()

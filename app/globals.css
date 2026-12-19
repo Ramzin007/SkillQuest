@@ -14,42 +14,49 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background-color: #090b0f;
-  color: #edf1f5;
+  background-color: #0f1224;
+  color: #f3f6ff;
   overflow-x: hidden;
 }
 
-/* Subtle RPG grid background texture */
+/* Playful subtle RPG world background */
 .bg-rpg-grid {
+  background-color: #0f1224;
   background-image:
-    radial-gradient(circle at 18% 0%, rgba(198, 243, 107, 0.055), transparent 36%),
-    radial-gradient(circle at 86% 6%, rgba(145, 165, 255, 0.05), transparent 34%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.015) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
-  background-size: auto, auto, 48px 48px, 48px 48px;
+    radial-gradient(circle at 12% 0%, rgba(155, 233, 49, 0.09), transparent 34%),
+    radial-gradient(circle at 88% 4%, rgba(41, 182, 246, 0.11), transparent 36%),
+    radial-gradient(circle at 50% 100%, rgba(192, 132, 252, 0.08), transparent 42%),
+    radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: auto, auto, auto, 28px 28px;
 }
 
-/* Scrollbar styling */
+/* Tactile scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-track {
-  background: #090b0f;
+  background: #0f1224;
 }
 ::-webkit-scrollbar-thumb {
-  background: #202732;
+  background: #2f3866;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #303a49;
+  background: #44508c;
 }
 
 @layer utilities {
   .card-surface {
-    @apply bg-panel border border-line rounded-xl shadow-card;
+    @apply bg-panel border border-line rounded-2xl shadow-card;
+  }
+  .card-tactile {
+    @apply bg-panel border border-line rounded-2xl border-b-[3px] border-b-[#242b52] shadow-card;
   }
   .eyebrow {
-    @apply text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7c8796];
+    @apply text-[11px] font-bold uppercase tracking-[0.12em] text-[#9aa5cb];
+  }
+  .btn-game {
+    @apply border-b-[3px] active:border-b-0 active:translate-y-[2px] transition-all;
   }
 }

@@ -28,7 +28,7 @@ export async function GET(req: Request) {
         },
         progress: {
           where: { userId: user.id },
-          select: { completed: true, completedAt: true },
+          select: { completed: true, isBookmarked: true, completedAt: true },
         },
       },
       orderBy: [{ isOfficial: "desc" }, { category: "asc" }, { name: "asc" }],
@@ -38,6 +38,7 @@ export async function GET(req: Request) {
       resources: resources.map((r) => ({
         ...r,
         completed: r.progress[0]?.completed ?? false,
+        isBookmarked: r.progress[0]?.isBookmarked ?? false,
         canEdit: r.userId === user.id,
       })),
     });
@@ -52,7 +53,15 @@ export async function POST(req: Request) {
     const body = await req.json();
     const data = resourceSchema.parse(body);
 
-    const topic = await prisma.topic.findUnique({ where: { id: data.topicId }, select: { id: true } });
+    const topic = await prisma.topic.findUnique({
+      where: { id: data.topicId },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        module: { select: { roadmap: { select: { slug: true, title: true } } } },
+      },
+    });
     if (!topic) {
       return NextResponse.json({ error: "Selected topic not found." }, { status: 404 });
     }
@@ -64,7 +73,18 @@ export async function POST(req: Request) {
         isOfficial: false,
       },
     });
-    return NextResponse.json({ resource: created }, { status: 201 });
+    return NextResponse.json(
+      {
+        resource: {
+          ...created,
+          topicTitle: topic.title,
+          topicSlug: topic.slug,
+          roadmapTitle: topic.module.roadmap.title,
+          roadmapSlug: topic.module.roadmap.slug,
+        },
+      },
+      { status: 201 }
+    );
   } catch (err) {
     return handleApiError(err);
   }

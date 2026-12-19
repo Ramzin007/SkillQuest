@@ -44,9 +44,9 @@ export function AnalyticsDashboard({
   longestStreak: number;
   projectsDone: number;
   roadmaps: RoadmapStat[];
-  xpHistory: { amount: number; date: string; sourceType: string }[];
+  xpHistory: { amount: number; date: string; sourceType: string; roadmapId?: string | null }[];
   studySessions: { id: string; roadmapId: string | null; durationMinutes: number; date: string; notes: string }[];
-  attempts: { id: string; title: string; score: number; passed: boolean; date: string }[];
+  attempts: { id: string; title: string; roadmapId?: string | null; score: number; passed: boolean; date: string }[];
 }) {
   const router = useRouter();
   const { notify } = useToast();
@@ -75,14 +75,28 @@ export function AnalyticsDashboard({
   const weekMins = sessions
     .filter((s) => new Date(s.date).getTime() >= Date.now() - 7 * 86400000)
     .reduce((sum, s) => sum + s.durationMinutes, 0);
+  const monthMins = sessions
+    .filter((s) => new Date(s.date).getTime() >= Date.now() - 30 * 86400000)
+    .reduce((sum, s) => sum + s.durationMinutes, 0);
   const totalEstHours = roadmaps.reduce((sum, r) => sum + r.estimatedHours, 0);
   const completedTopics = roadmaps.reduce((sum, r) => sum + r.completed, 0);
   const totalTopics = roadmaps.reduce((sum, r) => sum + r.total, 0);
+
+  const filteredAttempts = useMemo(
+    () =>
+      attempts.filter((a) => {
+        if (new Date(a.date).getTime() < cutoff) return false;
+        if (roadmapFilter !== "ALL" && a.roadmapId !== roadmapFilter) return false;
+        return true;
+      }),
+    [attempts, cutoff, roadmapFilter]
+  );
 
   const xpSeries = useMemo(() => {
     const byDay = new Map<string, number>();
     for (const x of xpHistory) {
       if (new Date(x.date).getTime() < cutoff) continue;
+      if (roadmapFilter !== "ALL" && x.roadmapId !== roadmapFilter) continue;
       const key = x.date.slice(0, 10);
       byDay.set(key, (byDay.get(key) ?? 0) + x.amount);
     }
@@ -194,7 +208,7 @@ export function AnalyticsDashboard({
             {formatMinutes(totalActualMins)}
           </p>
           <p className="mt-1 text-[11px] text-[#7c8796]">
-            {formatMinutes(weekMins)} this week · {formatMinutes(rangeActualMins)} in filter
+            {formatMinutes(weekMins)} 7d · {formatMinutes(monthMins)} 30d · {formatMinutes(rangeActualMins)} filter
           </p>
         </div>
 
@@ -361,12 +375,12 @@ export function AnalyticsDashboard({
         </div>
       </div>
 
-      {attempts.length > 0 && (
+      {filteredAttempts.length > 0 && (
         <div className="card-surface p-5">
           <div className="eyebrow mb-3">Assessment Score Trend</div>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={attempts.map((a, i) => ({ label: `#${i + 1}`, score: a.score, title: a.title }))}>
+              <BarChart data={filteredAttempts.map((a, i) => ({ label: `#${i + 1}`, score: a.score, title: a.title }))}>
                 <CartesianGrid stroke="#1e2530" strokeDasharray="3 3" />
                 <XAxis dataKey="label" stroke="#7c8796" fontSize={11} />
                 <YAxis domain={[0, 100]} stroke="#7c8796" fontSize={11} />

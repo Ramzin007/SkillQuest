@@ -100,13 +100,23 @@ export function SettingsForm({
           </div>
           <div>
             <label className="mb-1.5 block text-xs font-medium text-[#b8c2cf]">
-              Avatar URL (optional)
+              Timezone (for streaks & daily quests)
             </label>
-            <Input placeholder="https://..." {...register("avatarUrl")} />
-            {errors.avatarUrl && (
-              <p className="mt-1 text-xs text-rose-300">{errors.avatarUrl.message}</p>
+            <Input placeholder="Asia/Kolkata" {...register("timezone")} />
+            {errors.timezone && (
+              <p className="mt-1 text-xs text-rose-300">{errors.timezone.message}</p>
             )}
           </div>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-medium text-[#b8c2cf]">
+            Avatar URL (optional)
+          </label>
+          <Input placeholder="https://..." {...register("avatarUrl")} />
+          {errors.avatarUrl && (
+            <p className="mt-1 text-xs text-rose-300">{errors.avatarUrl.message}</p>
+          )}
         </div>
 
         <div>

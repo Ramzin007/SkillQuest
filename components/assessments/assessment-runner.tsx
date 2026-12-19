@@ -69,6 +69,8 @@ export function AssessmentRunner({
   const router = useRouter();
   const { notify, notifyXp } = useToast();
   const [started, setStarted] = useState(false);
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(assessment.timeLimitMinutes * 60);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -81,13 +83,32 @@ export function AssessmentRunner({
   } | null>(null);
   const [attempts, setAttempts] = useState(initialAttempts);
 
+  const beginAttempt = async () => {
+    setStarting(true);
+    try {
+      const res = await fetch(`/api/assessments/${assessment.id}/start`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        notify({ kind: "error", title: data.error ?? "Could not start assessment" });
+        return;
+      }
+      setAttemptId(data.attemptId);
+      setAnswers({});
+      setResult(null);
+      setSecondsLeft(assessment.timeLimitMinutes * 60);
+      setStarted(true);
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const submitAssessment = async () => {
     setSubmitting(true);
     try {
       const res = await fetch(`/api/assessments/${assessment.id}/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers }),
+        body: JSON.stringify({ attemptId: attemptId ?? undefined, answers }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -153,10 +174,7 @@ export function AssessmentRunner({
   };
 
   const resetAttempt = () => {
-    setAnswers({});
-    setResult(null);
-    setSecondsLeft(assessment.timeLimitMinutes * 60);
-    setStarted(true);
+    void beginAttempt();
   };
 
   return (
@@ -210,8 +228,8 @@ export function AssessmentRunner({
                 </p>
               </div>
             </div>
-            <Button size="lg" onClick={() => setStarted(true)} className="w-full">
-              Begin Timed Assessment
+            <Button size="lg" disabled={starting} onClick={beginAttempt} className="w-full">
+              {starting ? "Preparing trial..." : "Begin Timed Assessment"}
             </Button>
           </div>
         )}

@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default async function RevisionPage() {
   const user = await requireUser();
-  const [schedules, notes] = await Promise.all([
+  const [schedules, notes, completedLessons] = await Promise.all([
     prisma.revisionSchedule.findMany({
       where: { userId: user.id },
       include: {
@@ -35,6 +35,21 @@ export default async function RevisionPage() {
       },
       orderBy: { updatedAt: "desc" },
     }),
+    prisma.topicProgress.findMany({
+      where: { userId: user.id, status: "COMPLETED" },
+      include: {
+        topic: {
+          select: {
+            slug: true,
+            title: true,
+            xpReward: true,
+            module: { select: { roadmap: { select: { title: true, slug: true } } } },
+          },
+        },
+      },
+      orderBy: { completedAt: "desc" },
+      take: 25,
+    }),
   ]);
 
   return (
@@ -59,6 +74,15 @@ export default async function RevisionPage() {
         keyConcepts: n.keyConcepts,
         isBookmarked: n.isBookmarked,
         needsRevision: n.needsRevision,
+      }))}
+      completedLessons={completedLessons.map((c) => ({
+        id: c.id,
+        topicTitle: c.topic.title,
+        topicSlug: c.topic.slug,
+        roadmapTitle: c.topic.module.roadmap.title,
+        roadmapSlug: c.topic.module.roadmap.slug,
+        xpReward: c.topic.xpReward,
+        completedAt: (c.completedAt ?? c.updatedAt).toISOString(),
       }))}
     />
   );

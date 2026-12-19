@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/auth/session";
+import { ensureUserProfile, requireUser } from "@/lib/auth/session";
 import { evaluateAllTopicStatesForUser } from "@/lib/engines/dependency";
 import { getPeriodKey } from "@/lib/utils";
 import { QuestBoard, type QuestBoardItem } from "@/components/quests/quest-board";
@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
 
 export default async function QuestsPage() {
   const user = await requireUser();
-  const [quests, progressRows, topicStates, roadmaps] = await Promise.all([
+  const [profile, quests, progressRows, topicStates, roadmaps] = await Promise.all([
+    ensureUserProfile(user.id, user.name ?? "Adventurer"),
     prisma.quest.findMany({
       where: { isActive: true, OR: [{ userId: null }, { userId: user.id }] },
       include: { roadmap: { select: { id: true, title: true, accentColor: true } } },
@@ -22,6 +23,7 @@ export default async function QuestsPage() {
     }),
   ]);
 
+  const timeZone = profile.timezone || "Asia/Kolkata";
   const progressMap = new Map(progressRows.map((p) => [`${p.questId}::${p.periodKey}`, p]));
 
   const items: QuestBoardItem[] = quests
@@ -31,7 +33,7 @@ export default async function QuestsPage() {
       return st ? st.status !== "LOCKED" : true;
     })
     .map((q) => {
-      const periodKey = getPeriodKey(q.cadence);
+      const periodKey = getPeriodKey(q.cadence, new Date(), timeZone);
       const prog = progressMap.get(`${q.id}::${periodKey}`);
       return {
         id: q.id,
@@ -45,8 +47,9 @@ export default async function QuestsPage() {
         currentCount: prog?.currentCount ?? 0,
         completed: prog?.completed ?? false,
         canDelete: q.userId === user.id,
+        isAutoTracked: q.userId === null && q.actionType !== "MANUAL",
         roadmapTitle: q.roadmap?.title ?? null,
-        roadmapColor: q.roadmap?.accentColor ?? "#c6f36b",
+        roadmapColor: q.roadmap?.accentColor ?? "#9be931",
       };
     });
 

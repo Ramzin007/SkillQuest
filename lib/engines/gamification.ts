@@ -1,6 +1,6 @@
 import type { Prisma, QuestActionType, XPSourceType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getPeriodKey } from "@/lib/utils";
+import { getLocalDayNumber, getPeriodKey } from "@/lib/utils";
 
 export const XP_REWARDS = {
   LESSON_COMPLETION: 20,
@@ -56,19 +56,34 @@ export function getLevelProgress(totalXp: number) {
   };
 }
 
-function isSameUtcDay(a: Date, b: Date): boolean {
-  return (
-    a.getUTCFullYear() === b.getUTCFullYear() &&
-    a.getUTCMonth() === b.getUTCMonth() &&
-    a.getUTCDate() === b.getUTCDate()
-  );
-}
+/**
+ * Pure timezone-aware streak calculator with optional automatic streak freeze recovery
+ * (saves a streak if exactly 1 day was missed and freeze is available).
+ */
+export function computeNextStreak(params: {
+  currentStreak: number;
+  lastActiveDate: Date | null;
+  now: Date;
+  timeZone: string;
+  streakFreezeCount: number;
+}): { streak: number; usedFreeze: boolean } {
+  const { currentStreak, lastActiveDate, now, timeZone, streakFreezeCount } = params;
+  if (!lastActiveDate) return { streak: 1, usedFreeze: false };
 
-function isYesterdayUtc(candidate: Date, today: Date): boolean {
-  const prev = new Date(
-    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 1)
-  );
-  return isSameUtcDay(candidate, prev);
+  const todayNum = getLocalDayNumber(now, timeZone);
+  const lastNum = getLocalDayNumber(lastActiveDate, timeZone);
+  const diffDays = todayNum - lastNum;
+
+  if (diffDays <= 0) {
+    return { streak: Math.max(1, currentStreak), usedFreeze: false };
+  }
+  if (diffDays === 1) {
+    return { streak: currentStreak + 1, usedFreeze: false };
+  }
+  if (diffDays === 2 && streakFreezeCount > 0 && currentStreak > 0) {
+    return { streak: currentStreak + 1, usedFreeze: true };
+  }
+  return { streak: 1, usedFreeze: false };
 }
 
 export interface AwardXpInput {
@@ -76,6 +91,7 @@ export interface AwardXpInput {
   amount: number;
   sourceType: XPSourceType;
   sourceId?: string;
+  roadmapId?: string | null;
   description: string;
   idempotencyKey: string;
 }
@@ -88,12 +104,9 @@ export interface AwardXpResult {
   leveledUp: boolean;
   newRank: string;
   newStreak: number;
+  usedStreakFreeze: boolean;
 }
 
-/**
- * Atomically awards XP strictly once per (userId, idempotencyKey) inside a Prisma transaction.
- * Never trusts client-provided XP amounts.
- */
 export async function awardXpInTx(
   tx: Prisma.TransactionClient,
   input: AwardXpInput
@@ -127,6 +140,7 @@ export async function awardXpInTx(
       leveledUp: false,
       newRank: profile.rank,
       newStreak: profile.streak,
+      usedStreakFreeze: false,
     };
   }
 
@@ -136,22 +150,20 @@ export async function awardXpInTx(
       amount: input.amount,
       sourceType: input.sourceType,
       sourceId: input.sourceId ?? null,
+      roadmapId: input.roadmapId ?? null,
       description: input.description,
       idempotencyKey: input.idempotencyKey,
     },
   });
 
   const now = new Date();
-  let nextStreak = profile.streak;
-  if (!profile.lastActiveDate) {
-    nextStreak = 1;
-  } else if (isSameUtcDay(profile.lastActiveDate, now)) {
-    nextStreak = Math.max(1, profile.streak);
-  } else if (isYesterdayUtc(profile.lastActiveDate, now)) {
-    nextStreak = profile.streak + 1;
-  } else {
-    nextStreak = 1;
-  }
+  const { streak: nextStreak, usedFreeze } = computeNextStreak({
+    currentStreak: profile.streak,
+    lastActiveDate: profile.lastActiveDate,
+    now,
+    timeZone: profile.timezone || "Asia/Kolkata",
+    streakFreezeCount: profile.streakFreezeCount,
+  });
 
   const newTotalXp = profile.totalXp + input.amount;
   const newLevel = levelFromXp(newTotalXp);
@@ -166,6 +178,10 @@ export async function awardXpInTx(
       rank: newRank,
       streak: nextStreak,
       longestStreak: Math.max(profile.longestStreak, nextStreak),
+      streakFreezeCount: usedFreeze
+        ? Math.max(0, profile.streakFreezeCount - 1)
+        : profile.streakFreezeCount,
+      lastStreakFreezeAt: usedFreeze ? now : profile.lastStreakFreezeAt,
       lastActiveDate: now,
     },
   });
@@ -178,6 +194,7 @@ export async function awardXpInTx(
     leveledUp,
     newRank,
     newStreak: nextStreak,
+    usedStreakFreeze: usedFreeze,
   };
 }
 
@@ -185,28 +202,55 @@ export async function awardXpOnce(input: AwardXpInput): Promise<AwardXpResult> {
   return prisma.$transaction((tx) => awardXpInTx(tx, input));
 }
 
-/**
- * Evaluates and unlocks any newly satisfied achievements, awarding bonus XP once.
- */
 export async function evaluateAndUnlockAchievements(userId: string) {
-  const [achievements, unlockedRows, profile, topicsDone, assessmentsPassed, resourcesDone, projectsDone, studyAgg] =
-    await Promise.all([
-      prisma.achievement.findMany(),
-      prisma.userAchievement.findMany({ where: { userId }, select: { achievementId: true } }),
-      prisma.profile.findUnique({ where: { userId } }),
-      prisma.topicProgress.count({ where: { userId, status: "COMPLETED" } }),
-      prisma.assessmentAttempt.findMany({
-        where: { userId, passed: true },
-        distinct: ["assessmentId"],
-        select: { assessmentId: true },
-      }),
-      prisma.resourceProgress.count({ where: { userId, completed: true } }),
-      prisma.project.count({ where: { userId, isTemplate: false, status: "COMPLETED" } }),
-      prisma.studySession.aggregate({
-        where: { userId },
-        _sum: { durationMinutes: true },
-      }),
-    ]);
+  const [
+    achievements,
+    unlockedRows,
+    profile,
+    completedProgress,
+    assessmentsPassed,
+    resourcesDone,
+    projectsDone,
+    studyAgg,
+    pythonTotal,
+  ] = await Promise.all([
+    prisma.achievement.findMany(),
+    prisma.userAchievement.findMany({ where: { userId }, select: { achievementId: true } }),
+    prisma.profile.findUnique({ where: { userId } }),
+    prisma.topicProgress.findMany({
+      where: { userId, status: "COMPLETED" },
+      select: {
+        topic: {
+          select: { module: { select: { roadmap: { select: { slug: true } } } } },
+        },
+      },
+    }),
+    prisma.assessmentAttempt.findMany({
+      where: { userId, passed: true },
+      distinct: ["assessmentId"],
+      select: { assessmentId: true },
+    }),
+    prisma.resourceProgress.count({ where: { userId, completed: true } }),
+    prisma.project.count({ where: { userId, isTemplate: false, status: "COMPLETED" } }),
+    prisma.studySession.aggregate({
+      where: { userId },
+      _sum: { durationMinutes: true },
+    }),
+    prisma.topic.count({
+      where: { module: { roadmap: { slug: "python-programming" } } },
+    }),
+  ]);
+
+  const countBySlug = new Map<string, number>();
+  for (const row of completedProgress) {
+    const slug = row.topic.module.roadmap.slug;
+    countBySlug.set(slug, (countBySlug.get(slug) ?? 0) + 1);
+  }
+
+  const aiSlugs = ["machine-learning", "deep-learning", "generative-ai", "ai-agents"];
+  const aiCompleted = aiSlugs.reduce((s, k) => s + (countBySlug.get(k) ?? 0), 0);
+  const fullstackSlugs = ["production-ai-engineering", "flutter-development", "cloud-and-devops"];
+  const fullstackCompleted = fullstackSlugs.reduce((s, k) => s + (countBySlug.get(k) ?? 0), 0);
 
   const unlockedSet = new Set(unlockedRows.map((u) => u.achievementId));
   const totalStudyMinutes = studyAgg._sum.durationMinutes ?? 0;
@@ -214,13 +258,19 @@ export async function evaluateAndUnlockAchievements(userId: string) {
   const streak = profile?.longestStreak ?? profile?.streak ?? 0;
 
   const metricMap: Record<string, number> = {
-    TOPICS_COMPLETED: topicsDone,
+    TOPICS_COMPLETED: completedProgress.length,
     ASSESSMENTS_PASSED: assessmentsPassed.length,
     RESOURCES_COMPLETED: resourcesDone,
     PROJECTS_COMPLETED: projectsDone,
     STUDY_MINUTES: totalStudyMinutes,
     TOTAL_XP: totalXp,
     STREAK_DAYS: streak,
+    PYTHON_TOPICS: countBySlug.get("python-programming") ?? 0,
+    PYTHON_ROADMAP_COMPLETE:
+      pythonTotal > 0 && (countBySlug.get("python-programming") ?? 0) >= pythonTotal ? 1 : 0,
+    DSA_TOPICS: countBySlug.get("data-structures-algorithms") ?? 0,
+    AI_TOPICS: aiCompleted,
+    FULLSTACK_TOPICS: fullstackCompleted,
   };
 
   const newlyUnlocked: { id: string; title: string; xpReward: number; rarity: string }[] = [];
@@ -260,23 +310,24 @@ export async function evaluateAndUnlockAchievements(userId: string) {
   return newlyUnlocked;
 }
 
-/**
- * Increments matching active quests for the user's current period window.
- * Awards quest XP automatically once targetCount is reached.
- */
 export async function bumpQuestProgress(
   userId: string,
   actionType: QuestActionType,
   increment = 1,
   context?: { roadmapId?: string | null; topicId?: string | null }
 ) {
-  const quests = await prisma.quest.findMany({
-    where: {
-      isActive: true,
-      actionType,
-      OR: [{ userId: null }, { userId }],
-    },
-  });
+  const [quests, profile] = await Promise.all([
+    prisma.quest.findMany({
+      where: {
+        isActive: true,
+        actionType,
+        OR: [{ userId: null }, { userId }],
+      },
+    }),
+    prisma.profile.findUnique({ where: { userId }, select: { timezone: true } }),
+  ]);
+
+  const timeZone = profile?.timezone || "Asia/Kolkata";
 
   for (const quest of quests) {
     if (quest.roadmapId && context?.roadmapId && quest.roadmapId !== context.roadmapId) {
@@ -289,7 +340,7 @@ export async function bumpQuestProgress(
       continue;
     }
 
-    const periodKey = getPeriodKey(quest.cadence);
+    const periodKey = getPeriodKey(quest.cadence, new Date(), timeZone);
     await prisma.$transaction(async (tx) => {
       const existing = await tx.questProgress.findUnique({
         where: { userId_questId_periodKey: { userId, questId: quest.id, periodKey } },
@@ -323,7 +374,7 @@ export async function bumpQuestProgress(
         });
       }
 
-      if (completed && !(existing?.xpAwarded)) {
+      if (completed && !existing?.xpAwarded) {
         const sourceType: XPSourceType =
           quest.cadence === "WEEKLY"
             ? "WEEKLY_CHALLENGE"
@@ -336,6 +387,7 @@ export async function bumpQuestProgress(
           amount: quest.xpReward,
           sourceType,
           sourceId: quest.id,
+          roadmapId: quest.roadmapId,
           description: `Quest completed: ${quest.title}`,
           idempotencyKey: `quest:${quest.id}:${periodKey}`,
         });

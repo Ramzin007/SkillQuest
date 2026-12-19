@@ -3,9 +3,9 @@ import { cn } from "@/lib/utils";
 
 export function ProgressBar({
   value,
-  color = "#c6f36b",
+  color = "#9be931",
   className,
-  height = "h-1.5",
+  height = "h-2.5",
 }: {
   value: number;
   color?: string;
@@ -16,15 +16,17 @@ export function ProgressBar({
   return (
     <div
       className={cn(
-        "w-full overflow-hidden rounded-full bg-[#1d2430]",
+        "w-full overflow-hidden rounded-full bg-[#11152b] ring-1 ring-inset ring-white/5",
         height,
         className
       )}
     >
       <div
-        className="h-full rounded-full transition-all duration-500 ease-out"
+        className="h-full rounded-full transition-all duration-500 ease-out relative"
         style={{ width: `${pct}%`, backgroundColor: color }}
-      />
+      >
+        <div className="absolute inset-x-1 top-0.5 h-[30%] rounded-full bg-white/30" />
+      </div>
     </div>
   );
 }
@@ -36,7 +38,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      "flex h-9 w-full rounded-lg border border-line bg-[#0b0e14] px-3 py-1.5 text-sm text-[#eef2f6] placeholder:text-[#5d6776] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/50 focus-visible:border-lime/40 disabled:cursor-not-allowed disabled:opacity-50",
+      "flex h-10 w-full rounded-xl border border-line bg-[#11152b] px-3.5 py-2 text-sm text-[#f3f6ff] placeholder:text-[#6e7aa8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-questBlue/60 focus-visible:border-questBlue/60 disabled:cursor-not-allowed disabled:opacity-50",
       className
     )}
     {...props}
@@ -51,7 +53,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      "flex min-h-[90px] w-full rounded-lg border border-line bg-[#0b0e14] px-3 py-2 text-sm text-[#eef2f6] placeholder:text-[#5d6776] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/50 focus-visible:border-lime/40 disabled:cursor-not-allowed disabled:opacity-50",
+      "flex min-h-[96px] w-full rounded-xl border border-line bg-[#11152b] px-3.5 py-2.5 text-sm text-[#f3f6ff] placeholder:text-[#6e7aa8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-questBlue/60 focus-visible:border-questBlue/60 disabled:cursor-not-allowed disabled:opacity-50",
       className
     )}
     {...props}
@@ -66,7 +68,7 @@ export const Select = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      "flex h-9 w-full rounded-lg border border-line bg-[#0b0e14] px-3 py-1.5 text-sm text-[#eef2f6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime/50 disabled:cursor-not-allowed disabled:opacity-50",
+      "flex h-10 w-full rounded-xl border border-line bg-[#11152b] px-3.5 py-2 text-sm text-[#f3f6ff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-questBlue/60 disabled:cursor-not-allowed disabled:opacity-50",
       className
     )}
     {...props}

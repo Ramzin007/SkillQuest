@@ -34,18 +34,49 @@ export function isValidHttpUrl(value: string): boolean {
   }
 }
 
-export function getPeriodKey(cadence: "DAILY" | "WEEKLY" | "LONG_TERM", date = new Date()): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(date.getUTCDate()).padStart(2, "0");
-  if (cadence === "DAILY") return `D:${y}-${m}-${d}`;
+export function getLocalDateParts(date: Date, timeZone = "Asia/Kolkata") {
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    const parts = fmt.formatToParts(date);
+    const year = Number(parts.find((p) => p.type === "year")?.value ?? date.getUTCFullYear());
+    const month = Number(parts.find((p) => p.type === "month")?.value ?? date.getUTCMonth() + 1);
+    const day = Number(parts.find((p) => p.type === "day")?.value ?? date.getUTCDate());
+    return { year, month, day };
+  } catch {
+    return {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+    };
+  }
+}
+
+export function getLocalDayNumber(date: Date, timeZone = "Asia/Kolkata"): number {
+  const { year, month, day } = getLocalDateParts(date, timeZone);
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
+}
+
+export function getPeriodKey(
+  cadence: "DAILY" | "WEEKLY" | "LONG_TERM",
+  date = new Date(),
+  timeZone = "Asia/Kolkata"
+): string {
   if (cadence === "LONG_TERM") return "LT:ALL";
-  // ISO week number
-  const target = new Date(Date.UTC(y, date.getUTCMonth(), date.getUTCDate()));
+  const { year, month, day } = getLocalDateParts(date, timeZone);
+  const m = String(month).padStart(2, "0");
+  const d = String(day).padStart(2, "0");
+  if (cadence === "DAILY") return `D:${year}-${m}-${d}`;
+  // ISO week number from local calendar date
+  const target = new Date(Date.UTC(year, month - 1, day));
   const dayNum = (target.getUTCDay() + 6) % 7;
   target.setUTCDate(target.getUTCDate() - dayNum + 3);
   const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
   const weekNum =
-    1 + Math.round((target.getTime() - firstThursday.getTime()) / (7 * 86400000));
+    1 + Math.round((target.getTime() - firstThursday.getTime()) / (7 * 86_400_000));
   return `W:${target.getUTCFullYear()}-W${String(weekNum).padStart(2, "0")}`;
 }

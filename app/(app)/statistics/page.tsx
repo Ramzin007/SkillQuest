@@ -22,7 +22,7 @@ export default async function StatisticsPage() {
       prisma.xPTransaction.findMany({
         where: { userId: user.id },
         orderBy: { createdAt: "asc" },
-        select: { amount: true, createdAt: true, sourceType: true },
+        select: { amount: true, createdAt: true, sourceType: true, roadmapId: true },
       }),
       prisma.studySession.findMany({
         where: { userId: user.id },
@@ -43,7 +43,12 @@ export default async function StatisticsPage() {
           scorePercent: true,
           passed: true,
           submittedAt: true,
-          assessment: { select: { title: true } },
+          assessment: {
+            select: {
+              title: true,
+              topic: { select: { module: { select: { roadmapId: true } } } },
+            },
+          },
         },
       }),
       prisma.project.count({ where: { userId: user.id, isTemplate: false, status: "COMPLETED" } }),
@@ -79,6 +84,7 @@ export default async function StatisticsPage() {
         amount: x.amount,
         date: x.createdAt.toISOString(),
         sourceType: x.sourceType,
+        roadmapId: x.roadmapId,
       }))}
       studySessions={sessions.map((s) => ({
         id: s.id,
@@ -90,6 +96,7 @@ export default async function StatisticsPage() {
       attempts={attempts.map((a) => ({
         id: a.id,
         title: a.assessment.title,
+        roadmapId: a.assessment.topic?.module.roadmapId ?? null,
         score: a.scorePercent,
         passed: a.passed,
         date: a.submittedAt?.toISOString() ?? new Date().toISOString(),

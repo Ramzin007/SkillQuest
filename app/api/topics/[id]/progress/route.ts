@@ -105,6 +105,7 @@ export async function POST(
         amount: canonicalXp,
         sourceType: topic.isPractical ? "PRACTICAL_EXERCISE" : "LESSON_COMPLETION",
         sourceId: topic.id,
+        roadmapId: topic.module.roadmapId,
         description: `Completed topic: ${topic.title}`,
         idempotencyKey: `topic:${topic.id}:complete`,
       });
