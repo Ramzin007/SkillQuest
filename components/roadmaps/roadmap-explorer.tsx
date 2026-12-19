@@ -3,11 +3,9 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   Bookmark,
   Check,
   CheckCircle2,
@@ -98,7 +96,6 @@ const STATUS_META: Record<
     ring: string;
     bg: string;
     bottomBorder: string;
-    cardStyle: string;
     badgeVariant: "lime" | "blue" | "amber" | "default" | "emerald";
   }
 > = {
@@ -106,10 +103,9 @@ const STATUS_META: Record<
     label: "Completed",
     short: "Done",
     color: "#34d399",
-    ring: "border-emerald-300/70",
+    ring: "border-emerald-300/80",
     bg: "from-[#22c55e] to-[#0f9d58]",
     bottomBorder: "border-b-[#0a6b3c]",
-    cardStyle: "border-emerald-400/35 bg-[#122620] hover:border-emerald-300/65",
     badgeVariant: "emerald",
   },
   IN_PROGRESS: {
@@ -119,7 +115,6 @@ const STATUS_META: Record<
     ring: "border-[#75d4ff]",
     bg: "from-[#38bdf8] to-[#0284c7]",
     bottomBorder: "border-b-[#075985]",
-    cardStyle: "border-[#29b6f6]/50 bg-[#14233b] hover:border-[#75d4ff]",
     badgeVariant: "blue",
   },
   ASSESSMENT_PENDING: {
@@ -129,7 +124,6 @@ const STATUS_META: Record<
     ring: "border-[#ffe169]",
     bg: "from-[#facc15] to-[#d97706]",
     bottomBorder: "border-b-[#92400e]",
-    cardStyle: "border-[#ffc800]/50 bg-[#261f12] hover:border-[#ffe169]",
     badgeVariant: "amber",
   },
   AVAILABLE: {
@@ -139,7 +133,6 @@ const STATUS_META: Record<
     ring: "border-[#c7ff6b]",
     bg: "from-[#a7f143] to-[#58cc02]",
     bottomBorder: "border-b-[#3b8a00]",
-    cardStyle: "border-[#9be931]/45 bg-[#192338] hover:border-[#c7ff6b]",
     badgeVariant: "lime",
   },
   LOCKED: {
@@ -149,12 +142,162 @@ const STATUS_META: Record<
     ring: "border-[#394270]",
     bg: "from-[#252c52] to-[#1a2040]",
     bottomBorder: "border-b-[#11152c]",
-    cardStyle: "border-line bg-[#141830]/75 opacity-80 hover:opacity-100",
     badgeVariant: "default",
   },
 };
 
 type FilterMode = "ALL" | "OPEN" | "COMPLETED" | "LOCKED";
+
+interface LayoutNode {
+  topic: ExplorerTopic;
+  col: number;
+  row: number;
+  x: number;
+  y: number;
+}
+
+interface LayoutEdge {
+  from: LayoutNode;
+  to: LayoutNode;
+  completed: boolean;
+}
+
+/**
+ * Computes a compact left-to-right branching DAG layout for a chapter's topics.
+ * Nodes with the same prerequisite depth stack into parallel vertical lanes,
+ * keeping each chapter compact and wide with crisp SVG Bezier connectors.
+ */
+function computeHorizontalTreeLayout(topics: ExplorerTopic[]) {
+  const idSet = new Set(topics.map((t) => t.id));
+  const depthMap = new Map<string, number>();
+
+  // Calculate intra-chapter topological depth
+  const calcDepth = (t: ExplorerTopic, visiting = new Set<string>()): number => {
+    if (depthMap.has(t.id)) return depthMap.get(t.id)!;
+    if (visiting.has(t.id)) return 0;
+    visiting.add(t.id);
+
+    const localPrereqs = t.allPrerequisites.filter((p) => idSet.has(p.id));
+    if (localPrereqs.length === 0) {
+      depthMap.set(t.id, 0);
+      return 0;
+    }
+    let maxParent = 0;
+    for (const lp of localPrereqs) {
+      const parentTopic = topics.find((x) => x.id === lp.id);
+      if (parentTopic) {
+        maxParent = Math.max(maxParent, calcDepth(parentTopic, visiting) + 1);
+      }
+    }
+    depthMap.set(t.id, maxParent);
+    return maxParent;
+  };
+
+  for (const t of topics) calcDepth(t);
+
+  // Group into columns by depth; wrap long linear chains cleanly onto a second compact tier
+  const colBuckets = new Map<number, ExplorerTopic[]>();
+  for (const t of topics) {
+    const col = depthMap.get(t.id) ?? 0;
+    const list = colBuckets.get(col) ?? [];
+    list.push(t);
+    colBuckets.set(col, list);
+  }
+
+  const maxDepth = Math.max(0, ...Array.from(colBuckets.keys()));
+  const MAX_COLS_PER_BAND = 6;
+  const COL_GAP = 166;
+  const ROW_GAP = 128;
+  const BAND_GAP = 152;
+  const PAD_X = 84;
+  const PAD_Y = 58;
+
+  // Determine how many horizontal bands we need so wide desktop screens rarely scroll horizontally
+  const nodes: LayoutNode[] = [];
+  const nodeById = new Map<string, LayoutNode>();
+
+  let maxColsUsed = 1;
+  let totalHeight = 0;
+
+  // Compute max rows in each band
+  const numBands = Math.floor(maxDepth / MAX_COLS_PER_BAND) + 1;
+  const bandRows: number[] = Array(numBands).fill(1);
+  for (const [d, list] of colBuckets.entries()) {
+    const band = Math.floor(d / MAX_COLS_PER_BAND);
+    bandRows[band] = Math.max(bandRows[band], list.length);
+  }
+
+  const bandTopY: number[] = [];
+  let cursorY = PAD_Y;
+  for (let b = 0; b < numBands; b++) {
+    bandTopY.push(cursorY);
+    cursorY += bandRows[b] * ROW_GAP + (b < numBands - 1 ? BAND_GAP - ROW_GAP : 0);
+  }
+  totalHeight = cursorY + 26;
+
+  for (const [d, list] of colBuckets.entries()) {
+    const band = Math.floor(d / MAX_COLS_PER_BAND);
+    const localCol = d % MAX_COLS_PER_BAND;
+    // Serpentine alternating direction for multi-band linear chains (L->R, then R->L)
+    const bandCount = Math.min(MAX_COLS_PER_BAND, maxDepth + 1 - band * MAX_COLS_PER_BAND);
+    const displayCol = band % 2 === 1 ? Math.max(0, bandCount - 1 - localCol) : localCol;
+    maxColsUsed = Math.max(maxColsUsed, localCol + 1);
+
+    const rowsInBand = bandRows[band];
+    const verticalCenterOffset = ((rowsInBand - list.length) * ROW_GAP) / 2;
+
+    list.forEach((t, rowIdx) => {
+      const node: LayoutNode = {
+        topic: t,
+        col: d,
+        row: rowIdx,
+        x: PAD_X + displayCol * COL_GAP,
+        y: bandTopY[band] + verticalCenterOffset + rowIdx * ROW_GAP,
+      };
+      nodes.push(node);
+      nodeById.set(t.id, node);
+    });
+  }
+
+  const edges: LayoutEdge[] = [];
+  for (const t of topics) {
+    const toNode = nodeById.get(t.id);
+    if (!toNode) continue;
+    for (const p of t.allPrerequisites) {
+      const fromNode = nodeById.get(p.id);
+      if (fromNode) {
+        edges.push({ from: fromNode, to: toNode, completed: p.completed });
+      }
+    }
+  }
+
+  // Fallback: if no explicit intra-chapter edges exist (e.g. filtered view), connect sequentially
+  if (edges.length === 0 && nodes.length > 1) {
+    for (let i = 0; i < nodes.length - 1; i++) {
+      edges.push({
+        from: nodes[i],
+        to: nodes[i + 1],
+        completed: nodes[i].topic.status === "COMPLETED",
+      });
+    }
+  }
+
+  const width = Math.max(360, PAD_X * 2 + (maxColsUsed - 1) * COL_GAP);
+  return { nodes, edges, width, height: Math.max(176, totalHeight) };
+}
+
+function buildEdgePath(from: LayoutNode, to: LayoutNode): string {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  // Same vertical band (horizontal flow, either L->R or R->L)
+  if (Math.abs(dy) < 120) {
+    const cpx = from.x + dx * 0.5;
+    return `M ${from.x} ${from.y} C ${cpx} ${from.y}, ${cpx} ${to.y}, ${to.x} ${to.y}`;
+  }
+  // Band turn-around connector (smooth downward S-curve)
+  const midY = from.y + dy * 0.5;
+  return `M ${from.x} ${from.y} C ${from.x} ${midY}, ${to.x} ${midY}, ${to.x} ${to.y}`;
+}
 
 export function RoadmapExplorer({
   roadmap,
@@ -366,28 +509,26 @@ export function RoadmapExplorer({
     }
   };
 
-  let runningStep = 0;
-
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Compact Header World Banner */}
       <div>
         <Link
           href="/roadmaps"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9aa5cb] hover:text-white mb-3"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9aa5cb] hover:text-white mb-2.5"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> All roadmaps
         </Link>
 
-        <div className="relative overflow-hidden card-tactile p-5">
+        <div className="relative overflow-hidden card-tactile p-4 sm:p-5">
           <div
             className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full blur-3xl opacity-20"
             style={{ backgroundColor: roadmap.accentColor }}
           />
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
               <div
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xl font-extrabold border-b-[3px] border-black/30"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-xl font-extrabold border-b-[3px] border-black/30"
                 style={{ color: roadmap.accentColor, backgroundColor: `${roadmap.accentColor}26` }}
               >
                 {roadmap.icon}
@@ -414,7 +555,7 @@ export function RoadmapExplorer({
                 className="inline-flex items-center gap-1 rounded-xl border border-line bg-[#141830] px-3 py-1.5 text-xs font-bold text-[#a6b2db] hover:text-white transition-colors"
               >
                 {allCollapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
-                {allCollapsed ? "Expand all" : "Collapse all"}
+                {allCollapsed ? "Expand" : "Collapse"}
               </button>
               <button
                 onClick={() => setViewMode("tree")}
@@ -424,7 +565,7 @@ export function RoadmapExplorer({
                     : "border-line text-[#a6b2db] hover:text-white"
                 }`}
               >
-                <GitBranch className="h-3.5 w-3.5" /> Map
+                <GitBranch className="h-3.5 w-3.5" /> Skill Tree
               </button>
               <button
                 onClick={() => setViewMode("list")}
@@ -439,12 +580,12 @@ export function RoadmapExplorer({
             </div>
           </div>
 
-          <ProgressBar value={stats.percent} color={roadmap.accentColor} className="mt-4" height="h-2" />
+          <ProgressBar value={stats.percent} color={roadmap.accentColor} className="mt-3.5" height="h-2" />
         </div>
       </div>
 
-      {/* Filter Pills + Chapter Jump Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Filter Pills + Chapter Jump Pills + State Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
@@ -482,7 +623,7 @@ export function RoadmapExplorer({
         </div>
       </div>
 
-      {/* Compact Collapsible Chapters */}
+      {/* Wide Horizontal Branching Skill Tree Chapters */}
       <div className="space-y-4">
         {modules.map((mod) => {
           const visibleTopics = mod.topics.filter((t) => matchesFilter(t.status));
@@ -493,6 +634,8 @@ export function RoadmapExplorer({
 
           if (filter !== "ALL" && visibleTopics.length === 0) return null;
 
+          const layout = computeHorizontalTreeLayout(visibleTopics);
+
           return (
             <section
               key={mod.id}
@@ -501,14 +644,14 @@ export function RoadmapExplorer({
             >
               <button
                 onClick={() => toggleModule(mod.id)}
-                className="w-full px-5 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-panelHover/60 transition-colors"
+                className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-panelHover/60 transition-colors"
                 style={{
                   background: `linear-gradient(110deg, ${roadmap.accentColor}1c 0%, transparent 60%)`,
                 }}
               >
                 <div className="min-w-0 flex items-center gap-3">
                   <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-extrabold border border-white/10"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-extrabold border border-white/10"
                     style={{ color: roadmap.accentColor, backgroundColor: `${roadmap.accentColor}20` }}
                   >
                     {mod.order}
@@ -517,14 +660,9 @@ export function RoadmapExplorer({
                     <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
                       {mod.title}
                     </h2>
-                    {mod.description && (
-                      <p className="text-xs text-[#9aa5cb] truncate hidden sm:block">
-                        {mod.description}
-                      </p>
-                    )}
                   </div>
                 </div>
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 shrink-0">
                   <div className="hidden sm:block w-20">
                     <ProgressBar value={modPct} color={roadmap.accentColor} height="h-1.5" />
                   </div>
@@ -540,92 +678,114 @@ export function RoadmapExplorer({
               </button>
 
               {!isCollapsed && (
-                <div className="border-t border-line p-4 sm:p-5">
+                <div className="border-t border-line">
                   {viewMode === "tree" ? (
-                    /* Compact Multi-Column Connected Skill Map (3–4 nodes per row!) */
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-                      {visibleTopics.map((topic, idx) => {
-                        const meta = STATUS_META[topic.status];
-                        const isLocked = topic.status === "LOCKED";
-                        runningStep++;
-                        const stepNum = runningStep;
-                        const hasNext = idx < visibleTopics.length - 1;
-                        const crossCount = topic.allPrerequisites.filter(
-                          (p) => p.roadmapSlug !== roadmap.slug
-                        ).length;
+                    /* Wide Compact Horizontal Branching SVG Tree */
+                    <div className="overflow-x-auto bg-[#12162b]/60 px-3 py-2">
+                      <div
+                        className="relative mx-auto"
+                        style={{
+                          width: `${layout.width}px`,
+                          height: `${layout.height}px`,
+                          minWidth: "100%",
+                        }}
+                      >
+                        <svg
+                          width={layout.width}
+                          height={layout.height}
+                          className="absolute inset-0 pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          {layout.edges.map((e, i) => (
+                            <path
+                              key={`${e.from.topic.id}-${e.to.topic.id}-${i}`}
+                              d={buildEdgePath(e.from, e.to)}
+                              fill="none"
+                              stroke={e.completed ? "#34d399" : "#3a457c"}
+                              strokeWidth={e.completed ? 4.5 : 3.5}
+                              strokeLinecap="round"
+                              strokeDasharray={e.completed ? undefined : "7 7"}
+                            />
+                          ))}
+                        </svg>
 
-                        return (
-                          <div key={topic.id} className="relative">
-                            <motion.button
-                              initial={{ opacity: 0, y: 8 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ duration: 0.16, delay: Math.min(idx * 0.025, 0.15) }}
+                        {layout.nodes.map((node) => {
+                          const topic = node.topic;
+                          const meta = STATUS_META[topic.status];
+                          const isLocked = topic.status === "LOCKED";
+                          const crossCount = topic.allPrerequisites.filter(
+                            (p) => p.roadmapSlug !== roadmap.slug
+                          ).length;
+
+                          return (
+                            <button
+                              key={topic.id}
                               onClick={() => openTopic(topic)}
-                              className={`group relative w-full h-full text-left rounded-2xl border border-b-[3px] p-3.5 flex flex-col gap-2.5 transition-all hover:-translate-y-0.5 ${meta.cardStyle}`}
+                              style={{ left: `${node.x}px`, top: `${node.y}px` }}
+                              className="group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center w-[148px] focus:outline-none"
+                              aria-label={`${topic.title} (${meta.label})`}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  <div
-                                    className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-b-[3px] bg-gradient-to-b ${meta.bg} ${meta.ring} ${meta.bottomBorder}`}
-                                  >
-                                    {isLocked ? (
-                                      <Lock className="h-4 w-4 text-[#9aa5cb]" />
-                                    ) : topic.status === "COMPLETED" ? (
-                                      <Star className="h-4 w-4 text-[#fff3a1] fill-[#ffe169]" />
-                                    ) : topic.status === "ASSESSMENT_PENDING" ? (
-                                      <CircleHelp className="h-4 w-4 text-[#2b1f00]" />
-                                    ) : (
-                                      <Play className="h-3.5 w-3.5 text-[#0c2000] fill-current ml-0.5" />
-                                    )}
-                                  </div>
-                                  <span className="font-mono text-[10px] font-bold text-[#8d99c7]">
-                                    #{stepNum}
-                                  </span>
-                                </div>
-                                <span className="font-mono text-[11px] font-extrabold text-[#c7ff6b]">
+                              <div
+                                className={`relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-b-[5px] bg-gradient-to-b ${meta.bg} ${meta.ring} ${meta.bottomBorder} shadow-lg transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-questBlue`}
+                              >
+                                {topic.status === "AVAILABLE" && (
+                                  <span className="absolute -inset-1.5 rounded-full border-2 border-[#9be931]/55 animate-pulse pointer-events-none" />
+                                )}
+                                {topic.status === "ASSESSMENT_PENDING" && (
+                                  <span className="absolute -inset-1.5 rounded-full border-2 border-[#ffc800]/60 animate-pulse pointer-events-none" />
+                                )}
+                                {isLocked ? (
+                                  <Lock className="h-5 w-5 text-[#9aa5cb]" />
+                                ) : topic.status === "COMPLETED" ? (
+                                  <Star className="h-6 w-6 text-[#fff3a1] fill-[#ffe169]" />
+                                ) : topic.status === "ASSESSMENT_PENDING" ? (
+                                  <CircleHelp className="h-6 w-6 text-[#2b1f00]" />
+                                ) : (
+                                  <Play className="h-5 w-5 text-[#0c2000] fill-current ml-0.5" />
+                                )}
+
+                                {/* +XP pill */}
+                                <span className="absolute -bottom-2 rounded-full border border-lineStrong bg-[#0f1224] px-1.5 py-[1px] font-mono text-[9px] font-extrabold text-[#c7ff6b] leading-tight">
                                   +{topic.xpReward}
                                 </span>
+
+                                {/* Tiny top-right tag dot for Exam / Lab / Cross-track */}
+                                {(topic.requiresAssessment || topic.isPractical || crossCount > 0) && (
+                                  <span
+                                    className="absolute -top-1 -right-1 rounded-full border border-[#0f1224] px-1 py-[1px] font-mono text-[8px] font-extrabold leading-none"
+                                    style={{
+                                      backgroundColor: topic.requiresAssessment
+                                        ? "#ffc800"
+                                        : crossCount > 0
+                                          ? "#c084fc"
+                                          : "#ff9600",
+                                      color: "#12162b",
+                                    }}
+                                  >
+                                    {topic.requiresAssessment ? "★" : crossCount > 0 ? `+${crossCount}` : "L"}
+                                  </span>
+                                )}
                               </div>
 
-                              <h3 className="text-sm font-extrabold text-white leading-snug line-clamp-2 group-hover:text-[#c7ff6b] transition-colors">
+                              <span
+                                className={`mt-2.5 text-center text-[11px] font-bold leading-tight line-clamp-2 px-1 transition-colors ${
+                                  isLocked
+                                    ? "text-[#8d99c7]"
+                                    : topic.status === "COMPLETED"
+                                      ? "text-emerald-200 group-hover:text-white"
+                                      : "text-white group-hover:text-[#c7ff6b]"
+                                }`}
+                              >
                                 {topic.title}
-                              </h3>
-
-                              <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
-                                <Badge variant={meta.badgeVariant}>{meta.short}</Badge>
-                                {topic.isPractical && <Badge variant="orange">Lab</Badge>}
-                                {topic.requiresAssessment && <Badge variant="amber">Exam</Badge>}
-                                {crossCount > 0 && <Badge variant="violet">+{crossCount} link</Badge>}
-                                <span className="ml-auto font-mono text-[10px] text-[#8d99c7]">
-                                  {formatMinutes(topic.estimatedMinutes)}
-                                </span>
-                              </div>
-
-                              {isLocked && topic.missingPrerequisites.length > 0 && (
-                                <p className="text-[11px] font-semibold text-rose-300 leading-tight">
-                                  Needs {topic.missingPrerequisites.length} prereq
-                                  {topic.missingPrerequisites.length > 1 ? "s" : ""}
-                                </p>
-                              )}
-                            </motion.button>
-
-                            {/* Compact connector arrow on desktop rows */}
-                            {hasNext && (
-                              <ArrowRight
-                                className="hidden xl:block absolute -right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 z-10 pointer-events-none"
-                                style={{
-                                  color: topic.status === "COMPLETED" ? "#34d399" : "#3b4780",
-                                }}
-                                aria-hidden="true"
-                              />
-                            )}
-                          </div>
-                        );
-                      })}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   ) : (
-                    /* Ultra-Compact List View */
-                    <div className="divide-y divide-line -m-4 sm:-m-5">
+                    /* Compact List View */
+                    <div className="divide-y divide-line">
                       {visibleTopics.map((topic) => {
                         const meta = STATUS_META[topic.status];
                         return (
@@ -668,6 +828,21 @@ export function RoadmapExplorer({
             </section>
           );
         })}
+      </div>
+
+      {/* Tiny Legend */}
+      <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-[#9aa5cb] pt-1">
+        {(["COMPLETED", "AVAILABLE", "IN_PROGRESS", "ASSESSMENT_PENDING", "LOCKED"] as TopicStatus[]).map((st) => (
+          <span key={st} className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: STATUS_META[st].color }} />
+            {STATUS_META[st].label}
+          </span>
+        ))}
+        <span className="ml-auto inline-flex items-center gap-2 font-mono text-[10px]">
+          <span className="rounded bg-[#ffc800] px-1 text-[#12162b] font-bold">★</span> Exam
+          <span className="rounded bg-[#ff9600] px-1 text-[#12162b] font-bold">L</span> Lab
+          <span className="rounded bg-[#c084fc] px-1 text-[#12162b] font-bold">+N</span> Cross-track
+        </span>
       </div>
 
       {/* Locked Topic Prerequisites Modal */}
