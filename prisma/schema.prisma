@@ -1,0 +1,643 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum TopicStatus {
+  LOCKED
+  AVAILABLE
+  IN_PROGRESS
+  ASSESSMENT_PENDING
+  COMPLETED
+}
+
+enum ResourceType {
+  COURSE
+  DOCUMENTATION
+  VIDEO
+  ARTICLE
+  INTERACTIVE
+  BOOK
+  PRACTICE
+}
+
+enum AssessmentType {
+  MCQ
+  MULTI_SELECT
+  TRUE_FALSE
+  CODING
+  PRACTICAL
+  PROJECT
+}
+
+enum QuestionType {
+  MCQ
+  MULTI_SELECT
+  TRUE_FALSE
+  CODING_EXTERNAL
+  PRACTICAL_CHECK
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  PASSED
+  FAILED
+}
+
+enum ProjectStatus {
+  LOCKED
+  NOT_STARTED
+  IN_PROGRESS
+  REVIEW_PENDING
+  COMPLETED
+}
+
+enum ProjectTier {
+  MINI
+  MAJOR
+}
+
+enum QuestCadence {
+  DAILY
+  WEEKLY
+  LONG_TERM
+}
+
+enum QuestActionType {
+  MANUAL
+  STUDY_MINUTES
+  COMPLETE_TOPIC
+  SOLVE_DSA
+  COMPLETE_RESOURCE
+  PASS_ASSESSMENT
+  COMPLETE_MILESTONE
+  REVIEW_NOTES
+  COMPLETE_PROJECT
+}
+
+enum XPSourceType {
+  LESSON_COMPLETION
+  PRACTICAL_EXERCISE
+  ASSESSMENT_PASS
+  MINI_PROJECT
+  MAJOR_PROJECT
+  WEEKLY_CHALLENGE
+  DAILY_QUEST
+  LONG_TERM_QUEST
+  ACHIEVEMENT
+  REVISION_SESSION
+}
+
+enum AchievementRarity {
+  COMMON
+  RARE
+  EPIC
+  LEGENDARY
+}
+
+// ---------------------------------------------------------------------------
+// Auth & Player Profile
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          String    @default("USER")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts           Account[]
+  sessions           Session[]
+  profile            Profile?
+  topicProgress      TopicProgress[]
+  customResources    Resource[]
+  resourceProgress   ResourceProgress[]
+  assessmentAttempts AssessmentAttempt[]
+  projects           Project[]
+  customQuests       Quest[]
+  questProgress      QuestProgress[]
+  achievements       UserAchievement[]
+  xpTransactions     XPTransaction[]
+  studySessions      StudySession[]
+  notes              UserNote[]
+  revisionSchedules  RevisionSchedule[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Profile {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  username         String    @default("Adventurer")
+  avatarUrl        String?
+  bio              String?
+  careerGoal       String    @default("AI Engineer at a top technology company")
+  dailyGoalMinutes Int       @default(60)
+  level            Int       @default(1)
+  totalXp          Int       @default(0)
+  rank             String    @default("Novice")
+  streak           Int       @default(0)
+  longestStreak    Int       @default(0)
+  lastActiveDate   DateTime?
+  targetRole       String    @default("AI Engineer")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------------------
+// Roadmaps, Modules, Topics & Prerequisites
+// ---------------------------------------------------------------------------
+
+model Roadmap {
+  id             String     @id @default(cuid())
+  slug           String     @unique
+  code           String     @default("A")
+  title          String
+  category       String     @default("FOUNDATIONS")
+  description    String?
+  accentColor    String     @default("#c6f36b")
+  icon           String     @default("⌘")
+  difficulty     Difficulty @default(BEGINNER)
+  order          Int        @default(0)
+  estimatedHours Int        @default(20)
+  createdAt      DateTime   @default(now())
+
+  modules       Module[]
+  quests        Quest[]
+  studySessions StudySession[]
+}
+
+model Module {
+  id          String  @id @default(cuid())
+  roadmapId   String
+  title       String
+  description String?
+  order       Int
+
+  roadmap Roadmap @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  topics  Topic[]
+
+  @@unique([roadmapId, order])
+  @@index([roadmapId])
+}
+
+model Topic {
+  id                 String     @id @default(cuid())
+  moduleId           String
+  slug               String     @unique
+  title              String
+  description        String?
+  order              Int
+  difficulty         Difficulty @default(BEGINNER)
+  estimatedMinutes   Int        @default(45)
+  xpReward           Int        @default(20)
+  isPractical        Boolean    @default(false)
+  requiresAssessment Boolean    @default(false)
+
+  module             Module                @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  prerequisites      TopicPrerequisite[]   @relation("TopicNeeds")
+  dependents         TopicPrerequisite[]   @relation("TopicUnlocks")
+  progress           TopicProgress[]
+  resources          Resource[]
+  assessments        Assessment[]
+  projectGates       ProjectPrerequisite[]
+  quests             Quest[]
+  studySessions      StudySession[]
+  notes              UserNote[]
+  revisionSchedules  RevisionSchedule[]
+
+  @@unique([moduleId, order])
+  @@index([moduleId])
+}
+
+model TopicPrerequisite {
+  topicId        String
+  prerequisiteId String
+
+  topic        Topic @relation("TopicNeeds", fields: [topicId], references: [id], onDelete: Cascade)
+  prerequisite Topic @relation("TopicUnlocks", fields: [prerequisiteId], references: [id], onDelete: Cascade)
+
+  @@id([topicId, prerequisiteId])
+  @@index([prerequisiteId])
+}
+
+model TopicProgress {
+  id          String      @id @default(cuid())
+  userId      String
+  topicId     String
+  status      TopicStatus @default(IN_PROGRESS)
+  startedAt   DateTime    @default(now())
+  completedAt DateTime?
+  updatedAt   DateTime    @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, topicId])
+  @@index([userId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Resource Library
+// ---------------------------------------------------------------------------
+
+model Resource {
+  id              String       @id @default(cuid())
+  topicId         String
+  userId          String?
+  name            String
+  description     String?
+  url             String
+  category        String
+  difficulty      Difficulty   @default(BEGINNER)
+  durationMinutes Int          @default(60)
+  resourceType    ResourceType @default(DOCUMENTATION)
+  isOfficial      Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  topic    Topic              @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  owner    User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  progress ResourceProgress[]
+
+  @@index([topicId])
+  @@index([userId])
+  @@index([category])
+}
+
+model ResourceProgress {
+  id          String    @id @default(cuid())
+  userId      String
+  resourceId  String
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, resourceId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Assessments & Question Bank
+// ---------------------------------------------------------------------------
+
+model Assessment {
+  id               String         @id @default(cuid())
+  topicId          String?
+  slug             String         @unique
+  title            String
+  description      String?
+  type             AssessmentType @default(MCQ)
+  difficulty       Difficulty     @default(BEGINNER)
+  timeLimitMinutes Int            @default(20)
+  passPercent      Int            @default(70)
+  xpReward         Int            @default(75)
+  isPublished      Boolean        @default(true)
+  createdAt        DateTime       @default(now())
+
+  topic     Topic?              @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  questions Question[]
+  attempts  AssessmentAttempt[]
+
+  @@index([topicId])
+}
+
+model Question {
+  id            String       @id @default(cuid())
+  assessmentId  String
+  order         Int
+  type          QuestionType @default(MCQ)
+  prompt        String
+  options       Json?
+  correctAnswer Json
+  explanation   String
+  points        Int          @default(1)
+  externalUrl   String?
+
+  assessment Assessment   @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  answers    UserAnswer[]
+
+  @@unique([assessmentId, order])
+  @@index([assessmentId])
+}
+
+model AssessmentAttempt {
+  id              String        @id @default(cuid())
+  userId          String
+  assessmentId    String
+  status          AttemptStatus @default(IN_PROGRESS)
+  scorePercent    Float         @default(0)
+  correctCount    Int           @default(0)
+  totalCount      Int           @default(0)
+  passed          Boolean       @default(false)
+  submissionUrl   String?
+  submissionNotes String?
+  startedAt       DateTime      @default(now())
+  submittedAt     DateTime?
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assessment Assessment   @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  answers    UserAnswer[]
+
+  @@index([userId, assessmentId])
+  @@index([userId, submittedAt])
+}
+
+model UserAnswer {
+  id             String  @id @default(cuid())
+  attemptId      String
+  questionId     String
+  selectedAnswer Json
+  isCorrect      Boolean @default(false)
+  earnedPoints   Int     @default(0)
+
+  attempt  AssessmentAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
+
+// ---------------------------------------------------------------------------
+// Projects & Milestones
+// ---------------------------------------------------------------------------
+
+model Project {
+  id             String        @id @default(cuid())
+  userId         String?
+  slug           String?
+  isTemplate     Boolean       @default(false)
+  title          String
+  description    String
+  difficulty     Difficulty    @default(INTERMEDIATE)
+  tier           ProjectTier   @default(MAJOR)
+  technologies   String[]
+  githubUrl      String?
+  deploymentUrl  String?
+  notes          String?
+  status         ProjectStatus @default(NOT_STARTED)
+  xpReward       Int           @default(500)
+  manualApproved Boolean       @default(false)
+  completedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  owner         User?                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  milestones    ProjectMilestone[]
+  checklist     ProjectChecklistItem[]
+  prerequisites ProjectPrerequisite[]
+
+  @@unique([userId, slug])
+  @@index([userId])
+  @@index([isTemplate])
+}
+
+model ProjectMilestone {
+  id          String    @id @default(cuid())
+  projectId   String
+  title       String
+  description String?
+  order       Int
+  isMandatory Boolean   @default(true)
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, order])
+}
+
+model ProjectChecklistItem {
+  id        String  @id @default(cuid())
+  projectId String
+  label     String
+  order     Int
+  checked   Boolean @default(false)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, order])
+}
+
+model ProjectPrerequisite {
+  projectId String
+  topicId   String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  topic   Topic   @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, topicId])
+  @@index([topicId])
+}
+
+// ---------------------------------------------------------------------------
+// Quests & Challenges
+// ---------------------------------------------------------------------------
+
+model Quest {
+  id          String          @id @default(cuid())
+  userId      String?
+  slug        String?         @unique
+  title       String
+  description String
+  cadence     QuestCadence    @default(DAILY)
+  category    String          @default("GENERAL")
+  actionType  QuestActionType @default(MANUAL)
+  targetCount Int             @default(1)
+  xpReward    Int             @default(40)
+  topicId     String?
+  roadmapId   String?
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+
+  owner    User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic    Topic?          @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  roadmap  Roadmap?        @relation(fields: [roadmapId], references: [id], onDelete: SetNull)
+  progress QuestProgress[]
+
+  @@index([userId])
+  @@index([cadence, isActive])
+}
+
+model QuestProgress {
+  id           String    @id @default(cuid())
+  userId       String
+  questId      String
+  periodKey    String
+  currentCount Int       @default(0)
+  completed    Boolean   @default(false)
+  xpAwarded    Boolean   @default(false)
+  completedAt  DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quest Quest @relation(fields: [questId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, questId, periodKey])
+  @@index([userId, periodKey])
+}
+
+// ---------------------------------------------------------------------------
+// Achievements & XP Ledger
+// ---------------------------------------------------------------------------
+
+model Achievement {
+  id            String            @id @default(cuid())
+  slug          String            @unique
+  title         String
+  description   String
+  icon          String            @default("Trophy")
+  category      String            @default("PROGRESSION")
+  rarity        AchievementRarity @default(COMMON)
+  xpReward      Int               @default(50)
+  criteriaType  String
+  criteriaValue Int               @default(1)
+
+  users UserAchievement[]
+}
+
+model UserAchievement {
+  id            String   @id @default(cuid())
+  userId        String
+  achievementId String
+  unlockedAt    DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+  @@index([userId])
+}
+
+model XPTransaction {
+  id             String       @id @default(cuid())
+  userId         String
+  amount         Int
+  sourceType     XPSourceType
+  sourceId       String?
+  description    String
+  idempotencyKey String
+  createdAt      DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Analytics, Study Sessions, Notes & Spaced-Repetition Revision
+// ---------------------------------------------------------------------------
+
+model StudySession {
+  id              String    @id @default(cuid())
+  userId          String
+  roadmapId       String?
+  topicId         String?
+  durationMinutes Int
+  notes           String?
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roadmap Roadmap? @relation(fields: [roadmapId], references: [id], onDelete: SetNull)
+  topic   Topic?   @relation(fields: [topicId], references: [id], onDelete: SetNull)
+
+  @@index([userId, startedAt])
+  @@index([userId, roadmapId])
+}
+
+model UserNote {
+  id                String   @id @default(cuid())
+  userId            String
+  topicId           String
+  content           String   @default("")
+  keyConcepts       String   @default("")
+  revisionChecklist Json?
+  isBookmarked      Boolean  @default(false)
+  needsRevision     Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, topicId])
+  @@index([userId, needsRevision])
+  @@index([userId, isBookmarked])
+}
+
+model RevisionSchedule {
+  id             String    @id @default(cuid())
+  userId         String
+  topicId        String
+  nextReviewAt   DateTime
+  intervalDays   Int       @default(1)
+  easeFactor     Float     @default(2.5)
+  repetitions    Int       @default(0)
+  lastReviewedAt DateTime?
+  lastQuality    Int?
+  updatedAt      DateTime  @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, topicId])
+  @@index([userId, nextReviewAt])
+}

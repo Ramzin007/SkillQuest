@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: #090b0f;
+  color: #edf1f5;
+  overflow-x: hidden;
+}
+
+/* Subtle RPG grid background texture */
+.bg-rpg-grid {
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(198, 243, 107, 0.055), transparent 36%),
+    radial-gradient(circle at 86% 6%, rgba(145, 165, 255, 0.05), transparent 34%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+  background-size: auto, auto, 48px 48px, 48px 48px;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #090b0f;
+}
+::-webkit-scrollbar-thumb {
+  background: #202732;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #303a49;
+}
+
+@layer utilities {
+  .card-surface {
+    @apply bg-panel border border-line rounded-xl shadow-card;
+  }
+  .eyebrow {
+    @apply text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7c8796];
+  }
+}
