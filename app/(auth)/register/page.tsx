@@ -45,8 +45,7 @@ export default function RegisterPage() {
       router.push("/login");
       return;
     }
-    router.push("/");
-    router.refresh();
+    window.location.assign("/");
   };
 
   return (
